@@ -4,6 +4,15 @@
 
 本仓库是 **4.x 分支** 的源码（同系列还有一条用 C++ 从零重写的 5.0 线，不在本仓库内）。
 
+## 下载（Windows 绿色版）
+
+不想自己编译的话，可以直接下载打好的免安装绿色包：[**Releases · v4.0**](https://github.com/Joker3845/EchoRealm/releases/latest)
+
+- 下载 `EchoRealm-4.0-win64.zip`（约 49 MB），解压到任意目录，双击 `EchoRealm-4.0\聆境4.0.exe` 即可启动——自带精简 Java 运行时，不用装 JDK
+- 包内为 `聆境4.0.exe` + `runtime\` + `app\`（`MusicPlayer.jar`、依赖 jar、`audio_engine.dll`、Python 脚本），不含任何个人数据（曲库缓存、封面、播放列表、配置均未打入，首次运行自动生成）
+- AI 扒谱 / 人声分离 / 转码等用到 ffmpeg 的功能，需要自己准备 `ffmpeg.exe` 放到程序目录的 `app\bin\` 下（未随包分发）
+- 曲库 / 歌单数据库功能需要自备 MySQL，参考 `db.properties.example`
+
 ## 界面截图
 
 | 曲库 · 逐字歌词 | 曲库 · BPM / 调性分析 |
