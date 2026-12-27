@@ -10,6 +10,8 @@
 |---|---|
 | ![主界面：曲库与逐字歌词](docs/screenshot-lyrics.png) | ![主界面：曲库与 BPM / 调性分析](docs/screenshot-library.png) |
 
+![大播放页：全局壁纸 + 实时频谱 + 逐字歌词 + KTV 模式](docs/screenshot-player.png)
+
 ## 功能模块
 
 | 模块 | 入口文件 | 说明 |
