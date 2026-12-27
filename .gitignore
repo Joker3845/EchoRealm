@@ -1,0 +1,67 @@
+# ===== 编译产物 =====
+classes/
+build/
+dist/
+*.class
+*.obj
+*.o
+*.lib
+*.exp
+*.dll
+*.exe
+*.jar
+# lib/ 下的第三方依赖 jar 要进仓库
+!lib/*.jar
+
+# ===== 运行数据 / 个人配置（每台机器不同，不入库）=====
+config.properties
+db.properties
+mood.properties
+hotkey_config.json
+mini_player.json
+mixpresets.json
+mix_window.json
+mix_fx_window.json
+music_meta.json
+playlist.json
+recent.json
+fingerprints.json
+loudness.json
+*.log
+*.lock
+.singleton.lock
+
+# ===== 运行时生成的媒体 / 缓存目录 =====
+cache/
+covers/
+recordings/
+transcribed/
+downloads/
+composer_projects/
+/audio/
+/bin/
+/ai-vocal/
+
+# ===== 备份 / 临时 / 调试残留 =====
+*.bak
+*.bak2
+*.bak_*
+_*
+probe_*
+*.tmp
+build_c.txt
+build_err.txt
+gcc_err.txt
+
+# ===== Python =====
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# ===== IDE / 系统 =====
+.idea/
+*.iml
+.vscode/
+Thumbs.db
+desktop.ini

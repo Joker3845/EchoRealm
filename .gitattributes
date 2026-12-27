@@ -1,0 +1,7 @@
+* text=auto
+# .bat 文件不做换行转换（build.bat 为 GBK 编码且含中文路径）
+*.bat -text
+# 二进制文件不做行尾/合并处理
+*.jar binary
+*.png binary
+*.dll binary

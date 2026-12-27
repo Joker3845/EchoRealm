@@ -1,0 +1,132 @@
+# 聆境 EchoRealm 4.x
+
+一款 Windows 桌面音乐播放器：主程序用 **Java Swing** 编写，音频内核是用 **C** 写的 JNI 动态库（WASAPI / waveOut + DSP），配套一组 **Python** 工具脚本负责歌词 / 封面抓取、音频分析与 AI 辅助功能。
+
+本仓库是 **4.x 分支** 的源码（同系列还有一条用 C++ 从零重写的 5.0 线，不在本仓库内）。
+
+## 功能模块
+
+| 模块 | 入口文件 | 说明 |
+|---|---|---|
+| 主播放器 | `MusicPlayerApp.java` | 播放控制、播放列表与曲库视图、歌词显示、壁纸、迷你模式、桌面歌词、搜索、主题等 |
+| 作曲 / 扒谱工作台 | `ComposerPanel.java`、`ComposerApp.java` | 作曲、和弦 / 旋律 / BPM 分析的界面 |
+| 音频内核（JNI） | `AudioEngine.java` + `src/c/audio_engine.c` | WASAPI 事件驱动 + waveOut 回退；10 段均衡器（31.5Hz–16kHz，±12dB）；环绕 / 人声增强 / 混响 / 杜比 / 去伴奏；内嵌 dr_libs 直接解码 MP3 / FLAC |
+| 音效与母带 | `MasteringEngine`、`EffectChainEngine`、`CompressorEngine`、`DelayEngine`、`NoiseReduceEngine`、`SideChainEngine`、`StereoEngine`、`AmbienceEngine`、`KtvEngine` | 母带处理、效果链、压缩、延迟、降噪、侧链、立体声展宽、环境音效、KTV 伴唱等 |
+| 在线检索 | `OnlineMusic.java` | 在线歌曲搜索、歌词 / 封面多源抓取（调用第三方公开接口） |
+| 曲库数据库（可选） | `MusicPlayerDB.java` | MySQL 存歌曲元数据、播放历史、收藏；连不上自动降级，不影响播放 |
+| 工具脚本 | `src/python/*.py` | 见下方「Python 工具脚本」 |
+
+## 目录结构
+
+```
+EchoRealm-4.0/
+├── build.bat                编译 Java 源码并打包为 dist\MusicPlayer_<版本>.jar
+├── run.bat                  以 classes\ + lib\ 直接启动（开发运行用）
+├── MANIFEST.MF              jar 清单模板（主类 audio.player.MusicPlayerApp）
+├── db.properties.example    MySQL 配置示例，复制为 db.properties 后填写
+├── icon.png                 应用图标
+├── gen_icon_green.py        图标生成脚本（需要 Pillow）
+├── lib/                     第三方 jar：gson-2.10.1、mysql-connector-j-8.0.33
+├── src/
+│   ├── java/audio/player/   Java 源码（40 个文件）
+│   ├── c/                   音频内核 C 源码 + 单头解码库（dr_flac / dr_mp3 / dr_wav / minimp3）
+│   └── python/              Python 工具脚本（17 个）
+├── include/win32/           编译 C 内核用到的 7 个 Windows 头文件
+├── LICENSE                  MIT
+└── README.md
+```
+
+## 环境要求
+
+- Windows 10 / 11 x64（项目只在 Windows 上开发、测试过）
+- JDK 8 及以上（开发时使用 Eclipse Temurin 8）
+- C 编译器：MSVC（Visual Studio，x64 本机工具命令提示符）或 MinGW-w64，用于编译 `audio_engine.dll`
+- Python 3.9+（可选，仅工具脚本使用）：依赖以各脚本顶部的 `import` 为准，常见为 `numpy`、`librosa`、`mutagen`，人声分离需要 `demucs`
+- ffmpeg.exe（可选）：供 Python 脚本转码 / 分析用，放在 PATH 里或按脚本参数传入
+- MySQL 5.7+ / 8.0（可选）：曲库数据库
+
+## 构建与运行
+
+### 1. 编译并运行 Java 主程序
+
+在仓库根目录：
+
+```bat
+build.bat
+run.bat
+```
+
+- `build.bat` 会清空 `classes\`，用 `lib\` 里的 gson / mysql-connector 编译 `src\java\audio\player\*.java`，产物是 `dist\MusicPlayer_<版本>.jar`。脚本末尾的 `deploy` 分支（`build.bat deploy`）是作者本机部署路径，正常构建用不到，可自行修改或删除。
+- `run.bat` 直接以 `classes\` + `lib\` 启动主类 `audio.player.MusicPlayerApp`，也可以自己用 IDE 打开 `src\java` 作为源码根目录运行。
+
+### 2. 编译 C 音频内核（audio_engine.dll）
+
+命令来自 `src/c/audio_engine.c` 文件头注释（MSVC）：
+
+```bat
+cd src\c
+cl /nologo /LD /O2 /Fe:audio_engine.dll audio_engine.c winmm.lib /I "%JAVA_HOME%\include" /I "%JAVA_HOME%\include\win32"
+```
+
+如果链接时提示 WASAPI 相关的 COM 符号未解析，再补上 `ole32.lib`。用 MinGW-w64（gcc）编译亦可，仓库里的 `include\win32` 就是编译所需的 Windows 头文件。
+
+把生成的 `audio_engine.dll` 放到运行目录：`AudioEngine.java` 会依次在 `user.dir` 和 jar 所在目录查找并加载它；找不到时引擎不可用（`AudioEngine.AVAILABLE == false`），程序能启动但无法发声。
+
+### 3. Python 工具脚本
+
+脚本既被 Java 端按相对路径调用（`src\python\xxx.py`），也可以手动运行，参数说明见各文件头注释。
+
+| 脚本 | 作用 |
+|---|---|
+| `scan_music.py` | 扫描音乐目录生成曲库清单 |
+| `transcode.py` | 用 ffmpeg 把任意格式转成标准 WAV |
+| `fetch_lyric.py` / `download_lyrics.py` | 网络歌词多源下载 |
+| `fetch_cover.py` | 网络专辑封面多源抓取 |
+| `translate_lyric.py` | 歌词翻译（百度翻译 API，需环境变量 `BAIDU_APP_ID` / `BAIDU_APP_KEY`） |
+| `batch_t2s_lrc.py` | 批量歌词繁体转简体（opencc） |
+| `fix_broken_names.py` | 清洗多歌手合唱下载残留的 `u0026` 之类乱名 |
+| `bpm_detect.py` | BPM 检测 |
+| `chord_detect.py` | 智能和弦识别 |
+| `melody_detect.py` | 人声旋律提取为单音 MIDI |
+| `transcribe.py` | AI 自动扒谱：旋律 WAV 转标准 MIDI |
+| `mood_analyze.py` | AI Mood 智能歌单分析 |
+| `loudness.py` | EBU R128 响度测量（LUFS） |
+| `fingerprint.py` | 轻量音频指纹，匹配同一首歌的不同版本 |
+| `time_stretch.py` | 变速不变调 / BPM 对齐 |
+| `vocal_split.py` | AI 人声 / 伴奏分离（Demucs htdemucs，GPU / CPU 自动） |
+
+ffmpeg、Demucs 等模型权重不随仓库分发，请按需自行安装。
+
+### 4. 数据库（可选）
+
+把 `db.properties.example` 复制为 `db.properties` 并填入本机 MySQL 账号，或者设置环境变量 `MUSICPLAYER_DB_PASSWORD` / `MUSICPLAYER_DB_USER`（环境变量优先）。程序首次连接会自动建库建表，也可以手动初始化：
+
+```bat
+java -cp "classes;lib\mysql-connector-j-8.0.33.jar" audio.player.MusicPlayerDB init
+```
+
+连不上数据库时播放器照常工作，只是不记录播放历史 / 收藏入库。
+
+## 运行时生成的文件（已在 .gitignore 中排除）
+
+`config.properties`（界面状态与音效参数）、`playlist.json`、`recent.json`、`music_meta.json`、`fingerprints.json`、`loudness.json`、`hotkey_config.json`、`mini_player.json`、`mixpresets.json`、`mood.properties`、`db.properties`，以及 `cache/`、`covers/`、`recordings/`、`transcribed/`、`composer_projects/`、`bin/`、`classes/`、`dist/` 等目录。
+
+## 第三方组件与许可
+
+| 组件 | 位置 | 许可 |
+|---|---|---|
+| Gson 2.10.1 | `lib/gson-2.10.1.jar` | Apache-2.0 |
+| MySQL Connector/J 8.0.33 | `lib/mysql-connector-j-8.0.33.jar` | GPLv2 + Universal FOSS Exception |
+| dr_flac / dr_mp3 / dr_wav | `src/c/dr_*.h` | 公有领域 或 MIT-0（David Reid，dr_libs） |
+| minimp3 | `src/c/minimp3.h` | CC0（公有领域） |
+| Windows 头文件（audioclient.h 等） | `include/win32/` | 版权归 Microsoft / MinGW-w64 项目所有 |
+| ffmpeg、Demucs / PyTorch 等 | 不随仓库分发 | 自行安装并遵守各自许可 |
+
+本项目自身代码以 **MIT License** 发布，全文见 [LICENSE](LICENSE)。
+
+## 已知限制
+
+- 源码中保留了作者本机的一些默认路径（如 `D:\音乐`、`C:\Users\Administrator\Music`、`src\python\...` 相对路径等），换一台机器运行时按需修改，或在界面里重新选择目录。
+- Python / AI 相关功能依赖本机安装的 Python 环境、ffmpeg 及模型，缺失时对应功能不可用，不影响基本播放。
+- 在线搜索、歌词、封面抓取使用的是第三方平台的公开接口，可能随时失效或变更；仅供学习交流，音乐内容与接口归各平台所有。
+- 仅支持 Windows。
