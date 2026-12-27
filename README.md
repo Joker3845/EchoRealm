@@ -4,6 +4,12 @@
 
 本仓库是 **4.x 分支** 的源码（同系列还有一条用 C++ 从零重写的 5.0 线，不在本仓库内）。
 
+## 界面截图
+
+| 曲库 · 逐字歌词 | 曲库 · BPM / 调性分析 |
+|---|---|
+| ![主界面：曲库与逐字歌词](docs/screenshot-lyrics.png) | ![主界面：曲库与 BPM / 调性分析](docs/screenshot-library.png) |
+
 ## 功能模块
 
 | 模块 | 入口文件 | 说明 |
@@ -32,6 +38,7 @@ EchoRealm-4.0/
 │   ├── c/                   音频内核 C 源码 + 单头解码库（dr_flac / dr_mp3 / dr_wav / minimp3）
 │   └── python/              Python 工具脚本（17 个）
 ├── include/win32/           编译 C 内核用到的 7 个 Windows 头文件
+├── docs/                    界面截图（README 引用）
 ├── LICENSE                  MIT
 └── README.md
 ```
