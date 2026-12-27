@@ -14,6 +14,8 @@
 
 ![混音台 3.0：六轨分轨波形 + 通道条 + EQ + 效果链 + 导出分轨](docs/screenshot-mixer.png)
 
+![编曲台：多轨钢琴卷帘 + 和弦进行 + 音色库 + 导出 MIDI / WAV](docs/screenshot-composer.png)
+
 ## 功能模块
 
 | 模块 | 入口文件 | 说明 |
