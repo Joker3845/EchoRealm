@@ -12,6 +12,8 @@
 
 ![大播放页：全局壁纸 + 实时频谱 + 逐字歌词 + KTV 模式](docs/screenshot-player.png)
 
+![混音台 3.0：六轨分轨波形 + 通道条 + EQ + 效果链 + 导出分轨](docs/screenshot-mixer.png)
+
 ## 功能模块
 
 | 模块 | 入口文件 | 说明 |
