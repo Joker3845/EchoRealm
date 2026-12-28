@@ -8,7 +8,7 @@ import java.util.List;
 /** LrcTest — 验证 LRC 歌词解析 */
 public class LrcTest {
     public static void main(String[] args) throws Exception {
-        File f = new File("D:\\EchoRealm\\cache\\test.lrc");
+        File f = new File(System.getProperty("java.io.tmpdir"), "echorealm_lrc_test.lrc");
         String content = "[ti:测试]\n" +
                 "[00:01.00]第一行歌词\n" +
                 "[00:03.50]第二行歌词\n" +

@@ -2177,17 +2177,20 @@ public class ComposerPanel extends JPanel {
     private java.io.ByteArrayOutputStream recBuf;
     private JToggleButton recordBtn;
 
-    /** 探测可用的 Python 解释器（basic-pitch 装在 Python311；回落 Python314/PATH） */
+    /** 探测可用的 Python 解释器（AppPaths 统一候选：ECHOREALM_PYTHON / 随包 python3147 / PATH） */
     private static String findPython() {
-        String[] cands = {"D:\\DevTools\\Python311\\python.exe", "D:\\DevTools\\Python3147\\python.exe", "python"};
-        for (String c : cands) { if (c.equals("python")) return c; if (new File(c).exists()) return c; }
+        String[] cands = AppPaths.pythonCandidates();
+        for (String c : cands) {
+            if ("python".equals(c) || "python3".equals(c)) return c;
+            if (new File(c).exists()) return c;
+        }
         return "python";
     }
 
-    /** 探测 transcribe.py（播放器源码目录 / 当前目录 / 上一级） */
+    /** 探测 transcribe.py（程序目录 src\python → 工作目录 → 上级） */
     private static String findTranscribePy() {
         String[] cands = {
-                "D:\\EchoRealm\\src\\python\\transcribe.py",
+                AppPaths.script("transcribe.py"),
                 System.getProperty("user.dir") + "\\src\\python\\transcribe.py",
                 "..\\src\\python\\transcribe.py",
                 "src\\python\\transcribe.py"};
@@ -5031,10 +5034,11 @@ public class ComposerPanel extends JPanel {
     private java.io.File convertToWav(java.io.File src) {
         try {
             String ff = null;
-            String[] cands = { System.getProperty("user.dir") + "\\bin\\ffmpeg.exe",
-                    System.getProperty("user.dir") + "\\app\\bin\\ffmpeg.exe",
-                    "D:\\EchoRealm\\bin\\ffmpeg.exe" };
-            for (String c : cands) if (new java.io.File(c).exists()) { ff = c; break; }
+            for (String c : new String[]{ AppPaths.findFfmpeg(),
+                    System.getProperty("user.dir") + "\\bin\\ffmpeg.exe",
+                    System.getProperty("user.dir") + "\\app\\bin\\ffmpeg.exe" }) {
+                if (new java.io.File(c).exists()) { ff = c; break; }
+            }
             if (ff == null) return null;
             java.io.File dir = new java.io.File(System.getProperty("user.dir") + "\\composer_projects\\imported");
             dir.mkdirs();
@@ -5615,21 +5619,19 @@ public class ComposerPanel extends JPanel {
         } catch (Exception e) { return Integer.toHexString(s.hashCode()); }
     }
 
-    /** 定位 time_stretch.py（打包版 app\src\python / 开发版 src\python） */
+    /** 定位 time_stretch.py（程序目录 / 工作目录 / 打包版 app\src\python） */
     private static String stretchScriptPath() {
         String[] cands = {
+                AppPaths.script("time_stretch.py"),
                 System.getProperty("user.dir") + "\\app\\src\\python\\time_stretch.py",
-                System.getProperty("user.dir") + "\\src\\python\\time_stretch.py",
-                "D:\\EchoRealm\\src\\python\\time_stretch.py" };
+                System.getProperty("user.dir") + "\\src\\python\\time_stretch.py" };
         for (String c : cands) if (new java.io.File(c).exists()) return c;
-        return cands[1];
+        return cands[0];
     }
 
-    /** 探测带 numpy 的 Python 解释器（纯本地，不联网） */
+    /** 探测带 numpy 的 Python 解释器（AppPaths 统一候选，纯本地，不联网） */
     private static String detectNumpyPython() {
-        String[] cands = { "D:\\DevTools\\Python311\\python.exe", "D:\\DevTools\\Python3147\\python.exe",
-                "D:\\DevTools\\Python\\python.exe", "python", "python3" };
-        for (String c : cands) {
+        for (String c : AppPaths.pythonCandidates()) {
             try {
                 Process p = new ProcessBuilder(c, "-c", "import numpy").redirectErrorStream(true).start();
                 if (p.waitFor() == 0) return c;

@@ -33,59 +33,17 @@ import javax.imageio.ImageIO;
  * 底层播放靠 C 写的 audio_engine.dll（JNI），扫描/转码丢给 Python 脚本干。 */
 public class MusicPlayerApp {
 
-    /* 程序目录动态定位：exe 挪地方也能跑，优先找 jar 旁边的资源，找不到就跟着运行目录走 */
-    private static String detectBaseDir() {
-        try {
-            java.net.URI uri = MusicPlayerApp.class.getProtectionDomain()
-                    .getCodeSource().getLocation().toURI();
-            File f = new File(uri);
-            if (f.isFile()) f = f.getParentFile();
-            /* 打包版布局：jar 在 app\，转码脚本/引擎都在 app\ 里，直接返回 app 目录 */
-            if (f != null && "app".equalsIgnoreCase(f.getName())) {
-                if (new File(f, "src\\python\\transcode.py").exists()
-                        || new File(f, "audio_engine.dll").exists()) {
-                    return f.getAbsolutePath();
-                }
-            }
-            /* 开发版布局：jar 在 app\，资源在上级根目录，上提一级找运行根 */
-            File start = (f != null && "app".equalsIgnoreCase(f.getName())) ? f.getParentFile() : f;
-            File d = start;
-            while (d != null) {
-                if (new File(d, "src\\python\\transcode.py").exists()
-                        || new File(d, "audio_engine.dll").exists()) return d.getAbsolutePath();
-                d = d.getParentFile();
-            }
-            /* 退而求其次：运行根特征文件 */
-            d = start;
-            while (d != null) {
-                if (new File(d, "config.properties").exists() || new File(d, "db.properties").exists())
-                    return d.getAbsolutePath();
-                d = d.getParentFile();
-            }
-        } catch (Exception ignored) {}
-        String dir = System.getProperty("user.dir");
-        File dd = new File(dir);
-        while (dd != null) {
-            if (new File(dd, "src\\python\\transcode.py").exists()
-                    || new File(dd, "audio_engine.dll").exists()) return dd.getAbsolutePath();
-            dd = dd.getParentFile();
-        }
-        return System.getProperty("user.dir", ".");
-    }
+    /* 目录约定（4.1 起统一收口到 AppPaths）：
+     *   BASE_DIR = 程序目录（只读：jar / 脚本 / ffmpeg / dll / 图标）
+     *   USER_DIR = 用户数据目录 %APPDATA%\EchoRealm（config、歌单、缓存、数据库、日志）
+     * 老版本写在程序目录里的数据，首次启动时由 AppPaths 自动搬到 USER_DIR。 */
+    private static final String BASE_DIR = AppPaths.APP_DIR;
 
-    private static final String BASE_DIR = detectBaseDir();
+    private static final String USER_DIR = AppPaths.DATA_DIR;
 
-    /* 用户数据放 exe 旁边：用 jar 位置推断运行根（不依赖 user.dir，避免不同启动方式目录漂移） */
-    private static final String USER_DIR = detectBaseDir();
-
-    /* 找带 mutagen 的 python（扫描时长靠它）：几个已知位置挨个试，都不行就裸调 python */
+    /* 找带 mutagen 的 python（扫描时长靠它）：候选由 AppPaths 统一给出（ECHOREALM_PYTHON / 随包 python3147 / PATH） */
     private static String detectPython() {
-        String[] cands = {
-                new File(BASE_DIR, "..\\python3147\\python.exe").getAbsolutePath(),   /* 打包布局：安装根\python3147 */
-                new File(BASE_DIR, "python3147\\python.exe").getAbsolutePath(),
-                new File(BASE_DIR, "..\\..\\python3147\\python.exe").getAbsolutePath(),
-                "D:\\DevTools\\Python3147\\python.exe", "D:\\DevTools\\Python\\python.exe",
-                "C:\\Python\\python.exe", "python", "python3"};
+        String[] cands = AppPaths.pythonCandidates();
         for (String c : cands) {
             try {
                 Process p = new ProcessBuilder(c, "-c", "import mutagen")
@@ -96,28 +54,19 @@ public class MusicPlayerApp {
         return "python";
     }
 
-    /* AI 换声的解释器（RVC/torch）：安装包自带 python311，开发机回退 D:\DevTools */
+    /* AI 换声的解释器（RVC/torch）：随包 python3147，没有就回退 PATH 里的 python */
     private static String detectRvcPython() {
-        String[] cands = {
-                new File(BASE_DIR, "..\\python3147\\python.exe").getAbsolutePath(),
-                new File(BASE_DIR, "python3147\\python.exe").getAbsolutePath(),
-                new File(BASE_DIR, "..\\..\\python3147\\python.exe").getAbsolutePath(),
-                "D:\\DevTools\\Python311\\python.exe", "python"};
+        String[] cands = AppPaths.pythonCandidates();
         for (String c : cands) {
+            if ("python".equals(c) || "python3".equals(c)) continue;
             if (new File(c).exists()) return c;
         }
         return "python";
     }
 
-    /* 和弦识别的解释器：需要 numpy（chord_detect.py 是纯 numpy 管线，和 bpm_detect 一个套路）。
-     * 开发机 Python311 已确认带 numpy，逐个候选探测，实在不行就回退到 PYTHON。 */
+    /* 和弦识别的解释器：需要 numpy（chord_detect.py 是纯 numpy 管线，和 bpm_detect 一个套路）。 */
     private static String detectChordPython() {
-        String[] cands = {
-                new File(BASE_DIR, "..\\python3147\\python.exe").getAbsolutePath(),
-                new File(BASE_DIR, "python3147\\python.exe").getAbsolutePath(),
-                new File(BASE_DIR, "..\\..\\python3147\\python.exe").getAbsolutePath(),
-                "D:\\DevTools\\Python311\\python.exe", "D:\\DevTools\\Python3147\\python.exe",
-                "D:\\DevTools\\Python\\python.exe", "python", "python3"};
+        String[] cands = AppPaths.pythonCandidates();
         for (String c : cands) {
             try {
                 Process p = new ProcessBuilder(c, "-c", "import numpy")
@@ -128,15 +77,9 @@ public class MusicPlayerApp {
         return PYTHON;
     }
 
-    /* AI 换声工作目录：优先安装根下的 ai-vocal，开发机用 D:\EchoRealm\ai-vocal */
+    /* AI 换声工作目录：安装根\ai-vocal 或 app\ai-vocal */
     private static String detectAiBase() {
-        File[] cands = {
-                new File(BASE_DIR, "..\\..\\ai-vocal"),
-                new File("D:\\EchoRealm\\ai-vocal")};
-        for (File f : cands) {
-            if (f.isDirectory() && new File(f, "ai_covers.py").exists()) return f.getAbsolutePath();
-        }
-        return new File(BASE_DIR, "..\\..\\ai-vocal").getAbsolutePath();
+        return AppPaths.findAiBase();
     }
 
     private static final String PYTHON = detectPython();
@@ -156,12 +99,11 @@ public class MusicPlayerApp {
     private static final String CHORD_PY = detectChordPython();                               /* 和弦识别解释器（需 numpy） */
     private static final String MELODY_SCRIPT = BASE_DIR + "\\src\\python\\melody_detect.py"; /* 人声旋律 MIDI 提取（Basic Pitch contour，Python311） */
     private static final String MELODY_DIR = USER_DIR + "\\melodies";                         /* 人声旋律结果缓存（<md5>.mid + <md5>.json，右键秒开不重跑） */
-    /* ffmpeg：安装包布局 app\bin\ffmpeg.exe（BASE_DIR=app\），开发机回退 D:\EchoRealm\bin */
-    private static final String FFMPEG = new File(BASE_DIR, "bin\\ffmpeg.exe").exists()
-            ? BASE_DIR + "\\bin\\ffmpeg.exe" : "D:\\EchoRealm\\bin\\ffmpeg.exe";
+    /* ffmpeg：环境变量 ECHOREALM_FFMPEG → app\bin\ffmpeg.exe → 安装根\bin\ffmpeg.exe → PATH */
+    private static final String FFMPEG = AppPaths.findFfmpeg();
 
-    /* 分离成品统一输出根目录：人声/伴奏/KTV、混音台六轨/作品/导出分轨、AI换声成品；文件名命名规则保持不变 */
-    private static final String OUT_ROOT = "D:\\EchoRealm\\EchoRealm_Output";
+    /* 分离成品统一输出根目录（4.1 起放用户数据目录 %APPDATA%\EchoRealm\output，可用 ECHOREALM_OUT_DIR 覆盖） */
+    private static final String OUT_ROOT = AppPaths.OUT_DIR;
 
     /* ---- AI 换声（RVC 变声） ---- */
     private static final String RVC_PY = detectRvcPython();                /* RVC 专用解释器（torch 装在这里） */
@@ -519,6 +461,9 @@ public class MusicPlayerApp {
     private static final String QUALITY_KEY = "quality";
 
     public static void main(String[] args) {
+        /* 4.1：用户数据目录统一走 %APPDATA%\EchoRealm。进程工作目录切到 DATA_DIR，
+         * 原来以 user.dir 相对路径落盘的数据（编曲台工程 / 录音 / 样本 / 配置等）跟着进去，程序目录保持只读。 */
+        System.setProperty("user.dir", AppPaths.DATA_DIR);
         /* 高 DPI 感知：高分屏/系统缩放下字体不糊不小 */
         System.setProperty("sun.java2d.uiScale.enabled", "true");
         System.setProperty("sun.java2d.dpiaware", "true");
@@ -559,10 +504,10 @@ public class MusicPlayerApp {
             try { if (APP != null) APP.saveState(); } catch (Throwable ignored) {}
         });
         /* 单实例锁：重复启动只提示一声就退出，不再另开进程抢声卡。
-         * 锁文件固定在 BASE_DIR（app 目录），不依赖 user.dir，免得两个实例因为工作目录不同同时跑起来。 */
+         * 锁文件固定在用户数据目录（%APPDATA%\EchoRealm），程序目录只读也能用，多实例也互斥。 */
         java.nio.channels.FileChannel lockChannel = null;
         try {
-            java.io.File lockFile = new java.io.File(MusicPlayerApp.BASE_DIR, ".singleton.lock");
+            java.io.File lockFile = new java.io.File(MusicPlayerApp.USER_DIR, ".singleton.lock");
             lockChannel = java.nio.channels.FileChannel.open(lockFile.toPath(),
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
             if (lockChannel.tryLock() == null) {
@@ -580,7 +525,7 @@ public class MusicPlayerApp {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             try { if (singleLock != null) singleLock.close(); } catch (Exception ignored) {}
         }));
-        /* MySQL 接入：后台初始化（连不上自动降级，不影响播放与 UI 启动） */
+        /* 本地 SQLite 曲库：后台初始化（失败自动降级，不影响播放与 UI 启动） */
         new Thread(MusicPlayerDB::init, "db-init").start();
         SwingUtilities.invokeLater(() -> {
             try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
@@ -1365,7 +1310,7 @@ public class MusicPlayerApp {
         JButton openFile = new RoundedButton("打开日志文件", Theme.col(0xE8ECEA, 0x2A3244));
         openFile.setFocusPainted(false);
         openFile.addActionListener(e -> {
-            try { java.awt.Desktop.getDesktop().open(new java.io.File("D:\\EchoRealm\\debug2.log")); }
+            try { java.awt.Desktop.getDesktop().open(new java.io.File(USER_DIR, "debug.log")); }
             catch (Exception ex) { setStatus("日志文件打开失败：" + ex.getMessage(), 2); }
         });
         JButton close = new RoundedButton("关闭", C_ACCENT);   /* 4.0.1：关闭=聆境绿主键 */
@@ -5623,8 +5568,8 @@ public class MusicPlayerApp {
     }
     private static void debugLog(String msg) {
         try {
-            /* 4.0.1：日志写绝对路径 D:\EchoRealm\debug2.log，避免 user.dir 不同环境落盘位置不同导致查不到 */
-            java.io.FileWriter fw = new java.io.FileWriter("D:\\EchoRealm\\debug2.log", true);
+            /* 4.1：日志写用户数据目录 %APPDATA%\EchoRealm\debug.log（不再写死 D 盘） */
+            java.io.FileWriter fw = new java.io.FileWriter(new java.io.File(USER_DIR, "debug.log"), true);
             fw.write(new java.text.SimpleDateFormat("HH:mm:ss.SSS").format(new java.util.Date()) + " " + msg + "\n");
             fw.close();
         } catch (Exception ignored) {}
@@ -7595,8 +7540,9 @@ public class MusicPlayerApp {
             composerPanel.onMinimize = () -> composerWin.setVisible(false);   /* 工具栏「最小化」= 收起，按钮再点恢复 */
             composerWin.setContentPane(composerPanel);
             /* 窗口图标：钢琴图标（与独立版一致，优先随包 composer 目录） */
-            java.io.File ic = new java.io.File(BASE_DIR + "\\..\\..\\composer\\piano_icon.png");
-            if (!ic.exists()) ic = new java.io.File("D:\\EchoRealm\\composer\\piano_icon.png");
+            java.io.File ic = new java.io.File(BASE_DIR, "composer\\piano_icon.png");
+            if (!ic.exists()) ic = new java.io.File(BASE_DIR, "..\\composer\\piano_icon.png");
+            if (!ic.exists()) ic = new java.io.File(BASE_DIR, "..\\..\\composer\\piano_icon.png");
             if (ic.exists()) composerWin.setIconImage(new javax.swing.ImageIcon(ic.getAbsolutePath()).getImage());
             composerWin.pack();
             composerWin.setSize(1180, 760);                                /* 4.0.3：专业 DAW 宽幅窗口（原 1040x680） */
@@ -10178,6 +10124,7 @@ public class MusicPlayerApp {
         }
         applyVolume();
         statusLabel.setText(loudnessOn ? "响度统一已开启：歌曲音量自动拉齐" : "响度统一已关闭");
+        saveState();
     }
 
     private void applyPreset(int preset) {        if (preset < 0 || preset >= EQ_PRESETS.length) return;
@@ -10870,7 +10817,7 @@ public class MusicPlayerApp {
     private JComponent buildImmersive() {
         /* 兜底：启动恢复时如果没加载成功，这里再补一次 */
         if (npWallpaper == null && (npWallpaperPathStr == null || npWallpaperPathStr.isEmpty())) {
-            npWallpaperPathStr = "C:\\Users\\Administrator\\Pictures\\Camera Roll\\豆包.png";
+            npWallpaperPathStr = new java.io.File(USER_DIR, "wallpaper.png").getAbsolutePath();
         }
         if (npWallpaper == null && npWallpaperPathStr != null && !npWallpaperPathStr.isEmpty()) {
             java.io.File wf = new java.io.File(npWallpaperPathStr);
@@ -11518,13 +11465,10 @@ public class MusicPlayerApp {
         }
     }
 
-    /** 找 ffmpeg.exe：优先用程序自己目录下的 bin，换机器不挑环境 */
+    /** 找 ffmpeg.exe：环境变量 → app\bin → 安装根\bin → PATH（AppPaths.findFfmpeg 统一解析） */
     private String ffmpegPath() {
-        for (String c : new String[]{ System.getProperty("user.dir") + "\\bin\\ffmpeg.exe",
-                System.getProperty("user.dir") + "\\app\\bin\\ffmpeg.exe" }) {
-            if (new File(c).exists()) return c;
-        }
-        return null;
+        String f = AppPaths.findFfmpeg();
+        return new File(f).isFile() ? f : null;
     }
 
     /** ffprobe 探测音频采样率 */
@@ -13335,6 +13279,7 @@ public class MusicPlayerApp {
                 p.setProperty("np_spec", npSpecOn ? "1" : "0");             /* 4.0.1：大播放页频谱开关 */
                 p.setProperty("np_mode_hide", npModeRowHidden ? "1" : "0"); /* 4.0.1：大播放页模式按钮行隐藏 */
                 p.setProperty("smart_fx", smartFxOn ? "1" : "0");           /* 4.0.1 beta：智能音效开关 */
+                p.setProperty("loudness", loudnessOn ? "1" : "0");           /* 4.1：响度统一开关记忆 */
                 p.setProperty("space_mode", String.valueOf(spaceMode));     /* 4.0.1 beta：空间音频档位 */
                 p.setProperty("vocal_boost", String.valueOf(vocalBoostPct)); /* 人声/伴奏平衡度 0=伴奏 50=平衡 100=人声 */
                 p.setProperty("rev_on", revOn ? "1" : "0");                 /* 4.1.4：专业混响台 */
@@ -13474,6 +13419,14 @@ public class MusicPlayerApp {
             try {
                 smartFxOn = "1".equals(p.getProperty("smart_fx", "0"));   /* 4.0.1 beta：智能音效恢复（默认关） */
                 if (smartFxBtn != null) smartFxBtn.setText(smartFxOn ? "AI 调音 开" : "AI 调音 关");
+            } catch (Exception ignored) {}
+            try {
+                loudnessOn = "1".equals(p.getProperty("loudness", "1"));   /* 4.1：响度统一开关恢复（默认开） */
+                if (loudBtn != null) {
+                    loudBtn.setText(loudnessOn ? "响度 自动" : "响度 关");
+                    loudBtn.setForeground(loudnessOn ? C_ACCENT : C_SUB);
+                }
+                applyVolume();
             } catch (Exception ignored) {}
             try {
                 spaceMode = Integer.parseInt(p.getProperty("space_mode", "0"));  /* 4.0.1 beta：空间音频恢复 */
@@ -14068,36 +14021,11 @@ public class MusicPlayerApp {
         t.start();
     }
 
-    /* BPM/调性写入 MySQL（song_meta 表）：读 db.properties 配置，环境变量可覆盖账号密码；连不上自动降级不影响播放 */
+    /* BPM/调性写入本地 SQLite 的 song_meta 表（4.1 起不再依赖 MySQL / db.properties）；失败静默降级不影响播放 */
     private static void saveMetaToDb(String path, double bpm, String key) {
         try {
-            File dbp = new File(USER_DIR, "db.properties");
-            if (!dbp.exists()) return;
-            java.util.Properties p = new java.util.Properties();
-            try (InputStream in = new FileInputStream(dbp)) { p.load(in); }
-            String host = p.getProperty("db.host", "localhost");
-            String port = p.getProperty("db.port", "3306");
-            String user = System.getenv().getOrDefault("MUSICPLAYER_DB_USER", p.getProperty("db.user", "player"));
-            String pass = System.getenv().getOrDefault("MUSICPLAYER_DB_PASSWORD", p.getProperty("db.password", ""));
-            String db = p.getProperty("db.name", "musicplayer");
-            String url = "jdbc:mysql://" + host + ":" + port + "/" + db
-                    + "?useSSL=false&characterEncoding=utf8&serverTimezone=Asia/Shanghai";
-            Class.forName("com.mysql.cj.jdbc.Driver");
-            try (java.sql.Connection conn = java.sql.DriverManager.getConnection(url, user, pass);
-                 java.sql.Statement st = conn.createStatement()) {
-                st.executeUpdate("CREATE TABLE IF NOT EXISTS song_meta ("
-                        + "path VARCHAR(512) PRIMARY KEY, bpm DOUBLE, mkey VARCHAR(32), "
-                        + "updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)");
-                try (java.sql.PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO song_meta(path,bpm,mkey) VALUES(?,?,?) "
-                                + "ON DUPLICATE KEY UPDATE bpm=VALUES(bpm), mkey=VALUES(mkey)")) {
-                    ps.setString(1, path);
-                    if (bpm > 0) ps.setDouble(2, bpm); else ps.setNull(2, java.sql.Types.DOUBLE);
-                    ps.setString(3, key);
-                    ps.executeUpdate();
-                }
-            }
-        } catch (Exception ignored) { /* MySQL 连不上自动降级（db.properties 注释的既定设计） */ }
+            MusicPlayerDB.saveMeta(path, bpm, key);
+        } catch (Exception ignored) {}
     }
 
     /* ---------- 极简 JSON 解析（playlist.json 为固定结构） ---------- */

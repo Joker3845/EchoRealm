@@ -11,67 +11,37 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Properties;
 
 /**
- * MusicPlayerDB — 聆境的 MySQL 接入工具类。
+ * MusicPlayerDB — 聆境的本地曲库数据库（SQLite，嵌入式，零配置）。
  *
- * 设计原则：连接失败自动降级。数据库连不上时播放器照常工作，
- * 只损失"播放历史 / 收藏入库"这类附加能力。
+ * 4.1 起从 MySQL 换成 SQLite：数据库文件固定在用户数据目录
+ *   %APPDATA%\EchoRealm\music.db
+ * 不需要安装任何数据库服务，首次运行自动建库建表；任何异常都静默降级，不影响播放。
  *
- * 配置：与 config.properties 同目录的 db.properties（不存在则用默认值）：
- *   db.host / db.port / db.user / db.password / db.name
+ * 表：songs（歌曲 + 播放次数）/ play_history（播放历史）/ favorites（收藏歌单）/ song_meta（BPM/调性）
  *
  * 用法（手动初始化 / 验证）：
- *   java -cp classes;lib\mysql-connector-j-8.0.33.jar audio.player.MusicPlayerDB init
- *     —— 初始化（建库建表 + 导入 playlist.json）+ 打印统计
+ *   java -cp "classes;lib\*" audio.player.MusicPlayerDB init
  */
 public class MusicPlayerDB {
 
     /** 数据库是否已成功启用（供播放器查询） */
     public static volatile boolean ENABLED = false;
 
-    private static String DB_HOST = "localhost";
-    private static int    DB_PORT = 3306;
-    private static String DB_USER = "root";
-    private static String DB_PASS = "";
-    private static String DB_NAME = "musicplayer";
-
-    static {
-        Properties p = new Properties();
-        File f = new File(System.getProperty("user.dir"), "db.properties");
-        if (!f.exists()) f = new File("db.properties");
-        if (f.exists()) {
-            try (FileInputStream in = new FileInputStream(f)) {
-                p.load(in);
-                DB_HOST = p.getProperty("db.host", DB_HOST);
-                DB_PORT = parseInt(p.getProperty("db.port"), DB_PORT);
-                DB_USER = p.getProperty("db.user", DB_USER);
-                DB_PASS = p.getProperty("db.password", DB_PASS);
-                DB_NAME = p.getProperty("db.name", DB_NAME);
-            } catch (Exception ignored) {}
-        }
-        /* 环境变量优先于配置文件，避免密码明文随源码分享 */
-        String envUser = System.getenv("MUSICPLAYER_DB_USER");
-        if (envUser != null && !envUser.trim().isEmpty()) DB_USER = envUser.trim();
-        String envPass = System.getenv("MUSICPLAYER_DB_PASSWORD");
-        if (envPass != null && !envPass.isEmpty()) DB_PASS = envPass;
-    }
-
-    private static int parseInt(String s, int def) {
-        try { return Integer.parseInt(s.trim()); } catch (Exception e) { return def; }
-    }
+    private static final File DB_FILE = new File(AppPaths.DATA_DIR, "music.db");
 
     private static String url() {
-        return "jdbc:mysql://" + DB_HOST + ":" + DB_PORT + "/" + DB_NAME
-                + "?useSSL=false&allowPublicKeyRetrieval=true"
-                + "&characterEncoding=utf8&serverTimezone=Asia/Shanghai"
-                + "&createDatabaseIfNotExist=true";
+        return "jdbc:sqlite:" + DB_FILE.getAbsolutePath();
     }
 
     private static Connection connect() throws Exception {
-        Class.forName("com.mysql.cj.jdbc.Driver");
-        return DriverManager.getConnection(url(), DB_USER, DB_PASS);
+        try { Class.forName("org.sqlite.JDBC"); } catch (Throwable ignored) {}
+        File parent = DB_FILE.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        Connection c = DriverManager.getConnection(url());
+        try (Statement st = c.createStatement()) { st.execute("PRAGMA busy_timeout=3000"); }
+        return c;
     }
 
     /** 幂等初始化：确保库表存在；歌曲表为空时导入 playlist.json。任何失败都静默降级。 */
@@ -79,31 +49,37 @@ public class MusicPlayerDB {
         try (Connection c = connect()) {
             try (Statement st = c.createStatement()) {
                 st.executeUpdate("CREATE TABLE IF NOT EXISTS songs ("
-                        + "  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,"
-                        + "  path VARCHAR(1000) NOT NULL,"
-                        + "  title VARCHAR(255) NOT NULL DEFAULT '',"
-                        + "  artist VARCHAR(255) NOT NULL DEFAULT '',"
-                        + "  album VARCHAR(255) NOT NULL DEFAULT '',"
-                        + "  duration DOUBLE NOT NULL DEFAULT 0,"
-                        + "  format VARCHAR(10) NOT NULL DEFAULT '',"
-                        + "  size_bytes BIGINT NOT NULL DEFAULT 0,"
-                        + "  play_count INT UNSIGNED NOT NULL DEFAULT 0,"
-                        + "  last_played DATETIME NULL,"
-                        + "  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
-                        + "  UNIQUE KEY uk_path (path(255)),"
-                        + "  KEY idx_title (title), KEY idx_artist (artist)) ENGINE=InnoDB");
+                        + "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                        + "  path TEXT NOT NULL UNIQUE,"
+                        + "  title TEXT NOT NULL DEFAULT '',"
+                        + "  artist TEXT NOT NULL DEFAULT '',"
+                        + "  album TEXT NOT NULL DEFAULT '',"
+                        + "  duration REAL NOT NULL DEFAULT 0,"
+                        + "  format TEXT NOT NULL DEFAULT '',"
+                        + "  size_bytes INTEGER NOT NULL DEFAULT 0,"
+                        + "  play_count INTEGER NOT NULL DEFAULT 0,"
+                        + "  last_played TEXT,"
+                        + "  created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')))");
+                st.executeUpdate("CREATE INDEX IF NOT EXISTS idx_songs_title ON songs(title)");
+                st.executeUpdate("CREATE INDEX IF NOT EXISTS idx_songs_artist ON songs(artist)");
                 st.executeUpdate("CREATE TABLE IF NOT EXISTS play_history ("
-                        + "  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,"
-                        + "  song_id INT UNSIGNED NOT NULL,"
-                        + "  started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
-                        + "  played_to DOUBLE NOT NULL DEFAULT 0,"
-                        + "  KEY idx_song (song_id), KEY idx_started (started_at)) ENGINE=InnoDB");
+                        + "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                        + "  song_id INTEGER NOT NULL,"
+                        + "  started_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),"
+                        + "  played_to REAL NOT NULL DEFAULT 0)");
+                st.executeUpdate("CREATE INDEX IF NOT EXISTS idx_history_song ON play_history(song_id)");
+                st.executeUpdate("CREATE INDEX IF NOT EXISTS idx_history_started ON play_history(started_at)");
                 st.executeUpdate("CREATE TABLE IF NOT EXISTS favorites ("
-                        + "  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,"
-                        + "  song_id INT UNSIGNED NOT NULL,"
-                        + "  list_name VARCHAR(50) NOT NULL DEFAULT '默认歌单',"
-                        + "  added_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,"
-                        + "  UNIQUE KEY uk_fav (song_id, list_name)) ENGINE=InnoDB");
+                        + "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                        + "  song_id INTEGER NOT NULL,"
+                        + "  list_name TEXT NOT NULL DEFAULT '默认歌单',"
+                        + "  added_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),"
+                        + "  UNIQUE(song_id, list_name))");
+                st.executeUpdate("CREATE TABLE IF NOT EXISTS song_meta ("
+                        + "  path TEXT PRIMARY KEY,"
+                        + "  bpm REAL,"
+                        + "  mkey TEXT,"
+                        + "  updated TEXT)");
             }
             importPlaylist(c);
             ENABLED = true;
@@ -114,8 +90,7 @@ public class MusicPlayerDB {
 
     /** 歌曲表为空时，把 playlist.json 的歌曲导入 songs 表（幂等：已有数据则跳过） */
     private static void importPlaylist(Connection c) throws Exception {
-        File pl = new File(System.getProperty("user.dir"), "playlist.json");
-        if (!pl.exists()) pl = new File("playlist.json");
+        File pl = new File(AppPaths.DATA_DIR, "playlist.json");
         if (!pl.exists()) return;
         try (Statement st = c.createStatement();
              ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM songs")) {
@@ -125,7 +100,7 @@ public class MusicPlayerDB {
         List<SongRow> rows = parsePlaylist(pl);
         if (rows.isEmpty()) return;
         try (PreparedStatement ps = c.prepareStatement(
-                "INSERT IGNORE INTO songs(path, title, artist, duration, format) VALUES(?,?,?,?,?)")) {
+                "INSERT OR IGNORE INTO songs(path, title, artist, duration, format) VALUES(?,?,?,?,?)")) {
             for (SongRow r : rows) {
                 ps.setString(1, r.path);
                 ps.setString(2, r.title);
@@ -139,7 +114,7 @@ public class MusicPlayerDB {
     }
 
     /** 记录一次播放（异步、静默）。播放器在播放成功后调用。
-     *  本地 recent.json 总是写（不依赖 MySQL），MySQL 作为附加记录（连接可用时）。 */
+     *  本地 recent.json 总是写，SQLite 作为附加记录（可用时）。 */
     public static void recordPlayAsync(final String path, final String title,
                                        final String artist, final double duration) {
         recordLocal(path, title, artist, duration);
@@ -154,7 +129,7 @@ public class MusicPlayerDB {
                     ps.executeUpdate();
                 }
                 try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE songs SET play_count = play_count + 1, last_played = NOW() WHERE id = ?")) {
+                        "UPDATE songs SET play_count = play_count + 1, last_played = datetime('now','localtime') WHERE id = ?")) {
                     ps.setLong(1, songId);
                     ps.executeUpdate();
                 }
@@ -162,14 +137,28 @@ public class MusicPlayerDB {
         }, "db-record").start();
     }
 
+    /** BPM / 调性写入 song_meta（SQLite，幂等 upsert；失败静默） */
+    public static void saveMeta(final String path, final double bpm, final String key) {
+        if (!ENABLED || path == null) return;
+        try (Connection c = connect();
+             PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO song_meta(path,bpm,mkey,updated) VALUES(?,?,?,datetime('now','localtime')) "
+                             + "ON CONFLICT(path) DO UPDATE SET bpm=excluded.bpm, mkey=excluded.mkey, updated=excluded.updated")) {
+            ps.setString(1, path);
+            if (bpm > 0) ps.setDouble(2, bpm); else ps.setNull(2, java.sql.Types.DOUBLE);
+            ps.setString(3, key == null ? "" : key);
+            ps.executeUpdate();
+        } catch (Throwable ignored) {}
+    }
+
     /** 最近播放的歌曲路径（按最近播放时间去重排序，最多 limit 条）。
-     *  本地 recent.json 优先（不依赖 MySQL，保证功能始终可用），MySQL 有数据时补充。 */
+     *  本地 recent.json 优先（保证功能始终可用），SQLite 有数据时补充。 */
     public static List<String> recentPaths(int limit) {
         return recentPaths(limit, true);
     }
 
-    /** recentPaths 的可配置版本：includeMysql=false 时只读本地 recent.json（毫秒级，UI 线程可安全调用）。 */
-    public static List<String> recentPaths(int limit, boolean includeMysql) {
+    /** recentPaths 的可配置版本：includeDb=false 时只读本地 recent.json（毫秒级，UI 线程可安全调用）。 */
+    public static List<String> recentPaths(int limit, boolean includeDb) {
         List<String> out = new ArrayList<>();
         /* ① 本地记录（始终可用） */
         try {
@@ -186,8 +175,8 @@ public class MusicPlayerDB {
                 }
             }
         } catch (Throwable ignored) {}
-        if (out.size() >= limit || !includeMysql) return out;
-        /* ② MySQL 补充（连接可用时） */
+        if (out.size() >= limit || !includeDb) return out;
+        /* ② SQLite 补充 */
         if (ENABLED) {
             try (Connection c = connect();
                  PreparedStatement ps = c.prepareStatement(
@@ -206,17 +195,17 @@ public class MusicPlayerDB {
         return out;
     }
 
-    /** 听歌报告统计结果（v3.6 X3）：MySQL 可用时完整统计；降级时 App 侧用本地 recent.json 填充 */
+    /** 听歌报告统计结果：数据库可用时完整统计；降级时 App 侧用本地 recent.json 填充 */
     public static class ReportStats {
         public long totalPlays = 0;
         public double totalDurationSec = 0;
         public long songCount = 0;
-        public boolean fromMysql = false;
+        public boolean fromMysql = false;   /* 字段名沿用旧名（现表示来自 SQLite） */
         public final List<Object[]> topSongs = new ArrayList<>();    /* {title, artist, path, count, durationSec} */
         public final List<Object[]> topArtists = new ArrayList<>(); /* {artist, count} */
     }
 
-    /** 聚合听歌统计（总次数 / 总时长 / TOP 歌曲 / 常听歌手）。MySQL 不可用时返回空结构（App 侧降级）。 */
+    /** 聚合听歌统计（总次数 / 总时长 / TOP 歌曲 / 常听歌手）。数据库不可用时返回空结构（App 侧降级）。 */
     public static ReportStats getStats() {
         ReportStats s = new ReportStats();
         if (!ENABLED) return s;
@@ -247,9 +236,9 @@ public class MusicPlayerDB {
         return s;
     }
 
-    /* ============ 本地最近播放记录（recent.json，不依赖 MySQL） ============ */
+    /* ============ 本地最近播放记录（recent.json） ============ */
 
-    private static final File LOCAL_RECENT = new File(System.getProperty("user.dir"), "recent.json");
+    private static final File LOCAL_RECENT = new File(AppPaths.DATA_DIR, "recent.json");
     private static final int RECENT_MAX = 50;
 
     private static void recordLocal(String path, String title, String artist, double duration) {
@@ -274,51 +263,6 @@ public class MusicPlayerDB {
         } catch (Throwable ignored) {}
     }
 
-    private static String escape(String s) {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder(s.length() + 8);
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '\\': sb.append("\\\\"); break;
-                case '"':  sb.append("\\\""); break;
-                case '\n': sb.append("\\n"); break;
-                case '\r': sb.append("\\r"); break;
-                case '\t': sb.append("\\t"); break;
-                default:
-                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
-                    else sb.append(c);
-            }
-        }
-        return sb.toString();
-    }
-
-    private static String unescape(String s) {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c != '\\') { sb.append(c); continue; }
-            if (i + 1 >= s.length()) break;
-            char n = s.charAt(++i);
-            switch (n) {
-                case '\\': sb.append('\\'); break;
-                case '"':  sb.append('"'); break;
-                case 'n':  sb.append('\n'); break;
-                case 'r':  sb.append('\r'); break;
-                case 't':  sb.append('\t'); break;
-                case 'u':
-                    if (i + 4 < s.length()) {
-                        try { sb.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16)); i += 4; }
-                        catch (Exception e) { sb.append(n); }
-                    }
-                    break;
-                default: sb.append(n);
-            }
-        }
-        return sb.toString();
-    }
-
     private static long findOrInsert(Connection c, String path, String title,
                                      String artist, double duration) throws Exception {
         try (PreparedStatement q = c.prepareStatement("SELECT id FROM songs WHERE path = ?")) {
@@ -328,7 +272,7 @@ public class MusicPlayerDB {
             }
         }
         try (PreparedStatement ins = c.prepareStatement(
-                "INSERT IGNORE INTO songs(path, title, artist, duration) VALUES(?,?,?,?)",
+                "INSERT OR IGNORE INTO songs(path, title, artist, duration) VALUES(?,?,?,?)",
                 Statement.RETURN_GENERATED_KEYS)) {
             ins.setString(1, path);
             ins.setString(2, title);
@@ -342,7 +286,7 @@ public class MusicPlayerDB {
         return 0;
     }
 
-    /* ============ 极简 JSON 解析（playlist.json 由 json.dumps(ensure_ascii=True) 生成，ASCII 安全） ============ */
+    /* ============ playlist.json 解析 ============ */
 
     private static final class SongRow {
         String path = "", title = "", artist = "", format = "";
@@ -369,48 +313,12 @@ public class MusicPlayerDB {
         return rows;
     }
 
-    private static int skipWs(String s, int i) {
-        while (i < s.length() && (s.charAt(i) == ' ' || s.charAt(i) == '\t'
-                || s.charAt(i) == '\r' || s.charAt(i) == '\n')) i++;
-        return i;
-    }
-
-    /** 读取从 pos[0] 开始的 JSON 字符串（处理反斜杠引号与 Unicode 转义），pos[0] 更新为结束引号后的位置 */
-    private static String readString(String s, int[] pos) {
-        StringBuilder sb = new StringBuilder();
-        int i = pos[0] + 1;
-        while (i < s.length()) {
-            char c = s.charAt(i);
-            if (c == '\\' && i + 1 < s.length()) {
-                char n = s.charAt(i + 1);
-                if (n == 'u') {
-                    try {
-                        sb.append((char) Integer.parseInt(s.substring(i + 2, i + 6), 16));
-                    } catch (Exception ignored) {}
-                    i += 6;
-                } else {
-                    sb.append(n);
-                    i += 2;
-                }
-            } else if (c == '"') {
-                pos[0] = i + 1;
-                return sb.toString();
-            } else {
-                sb.append(c);
-                i++;
-            }
-        }
-        pos[0] = i;
-        return sb.toString();
-    }
-
     /* ============ 命令行入口（供手动初始化 / 验证） ============ */
 
     public static void main(String[] args) {
         init();
         if (ENABLED) {
-            System.out.println("[OK] MySQL 已连接，数据库：" + DB_NAME
-                    + "（" + DB_USER + "@" + DB_HOST + ":" + DB_PORT + "）");
+            System.out.println("[OK] SQLite 曲库已就绪：" + DB_FILE.getAbsolutePath());
             try (Connection c = connect();
                  Statement st = c.createStatement();
                  ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM songs")) {
@@ -420,10 +328,8 @@ public class MusicPlayerDB {
                 System.out.println("[WARN] 统计失败：" + e.getMessage());
             }
         } else {
-            System.out.println("[FAIL] 无法连接 MySQL，请检查：");
-            System.out.println("  1. MySQL80 服务是否运行");
-            System.out.println("  2. db.properties 中的账号密码是否正确（当前 user=" + DB_USER + "）");
-            System.out.println("  3. 端口 3306 是否被占用");
+            System.out.println("[FAIL] SQLite 初始化失败：" + DB_FILE.getAbsolutePath());
+            System.out.println("  请确认 lib\\ 下有 sqlite-jdbc 与 slf4j 的 jar，且数据目录可写");
         }
     }
 }

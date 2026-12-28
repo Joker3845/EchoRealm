@@ -6,7 +6,7 @@ package audio.player;
 public class TestPlayer {
     public static void main(String[] args) throws Exception {
         System.out.println("C 引擎可用: " + AudioEngine.AVAILABLE);
-        int r = AudioEngine.play("D:\\EchoRealm\\cache\\test.wav");
+        int r = AudioEngine.play(args.length > 0 ? args[0] : "test.wav");
         System.out.println("play 返回值: " + r + " (" + AudioEngine.errMsg(r) + ")");
         if (r != 0) System.exit(1);
         Thread.sleep(3000);

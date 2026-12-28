@@ -4,7 +4,7 @@ import java.io.File;
 
 /**
  * AudioEngine — Java 与 C 音频内核之间的 JNI 桥。
- * native 方法由 D:\EchoRealm\audio_engine.dll（C 语言编写）实现。
+ * native 方法由 audio_engine.dll（C 语言编写，源码见 src\c\audio_engine.c）实现。
  */
 public class AudioEngine {
 

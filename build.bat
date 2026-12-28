@@ -4,8 +4,8 @@ rem =====================================================================
 rem  build.bat - LingJing 4.x clean build / deploy
 rem
 rem  build.bat                 clean build  -> dist\MusicPlayer_<ver>.jar
-rem  build.bat deploy          clean build + copy to 4.0exe\...\app
-rem  build.bat deploy 4.0.3    same, with an explicit version tag
+rem  build.bat deploy          clean build + copy to ..\4.0exe\<app>\app
+rem  build.bat deploy 4.1.0    same, with an explicit version tag
 rem
 rem  Why clean every time:
 rem    Old builds left stale nested classes in classes\ and they were
@@ -33,7 +33,7 @@ echo [2/4] compile (javac)
 rem relative paths in the argfile: project dir name has CJK, absolute paths break
 if exist "%TEMP%\lj_sources.txt" del "%TEMP%\lj_sources.txt" >nul
 for %%f in (src\java\audio\player\*.java) do echo %%f>>"%TEMP%\lj_sources.txt"
-"%JAVAC%" -encoding UTF-8 -nowarn -cp "lib\gson-2.10.1.jar;lib\mysql-connector-j-8.0.33.jar" -d classes "@%TEMP%\lj_sources.txt"
+"%JAVAC%" -encoding UTF-8 -nowarn -cp "lib\*" -d classes "@%TEMP%\lj_sources.txt"
 if errorlevel 1 (
   echo.
   echo [FAIL] compile error - jar not built.
@@ -55,9 +55,8 @@ if /i not "%~1"=="deploy" goto :done
 
 echo [4/4] deploy
 set "APPDIR=..\4.0exe\ñö¾³4.0\app"
-if not exist "%APPDIR%\src\python\transcode.py" set "APPDIR=D:\EchoRealm\4.0exe\ñö¾³4.0\app"
 if not exist "%APPDIR%\src\python\transcode.py" (
-  echo [FAIL] app dir not found - check APPDIR in build.bat
+  echo [FAIL] app dir not found - set APPDIR in build.bat to your packaged app folder
   exit /b 1
 )
 if not exist "%APPDIR%\bak" mkdir "%APPDIR%\bak"

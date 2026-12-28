@@ -3,7 +3,7 @@ package audio.player;
 /** TestFeatures — 验证 EQ 与 seek 功能 */
 public class TestFeatures {
     public static void main(String[] args) throws Exception {
-        int r = AudioEngine.play("D:\\EchoRealm\\cache\\test.wav");
+        int r = AudioEngine.play(args.length > 0 ? args[0] : "test.wav");
         System.out.println("play=" + r);
         Thread.sleep(1500);
         System.out.println("初始 pos=" + AudioEngine.getPosition());

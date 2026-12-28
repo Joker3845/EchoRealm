@@ -14,8 +14,10 @@ public class ComposerApp {
         } catch (Exception ignored) {}
         JFrame f = new JFrame("编曲台 — 多轨作曲（独立版）");
         f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        /* 窗口图标：钢琴图标（与 exe 图标一致） */
-        java.io.File ic = new java.io.File("D:\\EchoRealm\\composer\\piano_icon.png");
+        /* 窗口图标：钢琴图标（与 exe 图标一致；程序目录 / 安装根 composer\ 下找） */
+        java.io.File ic = new java.io.File(AppPaths.APP_DIR, "composer\\piano_icon.png");
+        if (!ic.exists()) ic = new java.io.File(AppPaths.APP_DIR, "..\\composer\\piano_icon.png");
+        if (!ic.exists()) ic = new java.io.File(AppPaths.APP_DIR, "..\\..\\composer\\piano_icon.png");
         if (ic.exists()) f.setIconImage(new javax.swing.ImageIcon(ic.getAbsolutePath()).getImage());
         f.setContentPane(new ComposerPanel());
         f.setSize(1180, 760);                                /* 4.0.3：专业 DAW 宽幅窗口（原 1040x680） */

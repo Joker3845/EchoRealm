@@ -6,13 +6,14 @@
 
 ## 下载（Windows 绿色版）
 
-不想自己编译的话，可以直接下载打好的免安装绿色包：[**Releases · v4.0**](https://github.com/Joker3845/EchoRealm/releases/latest)
+不想自己编译的话，可以直接下载打好的免安装绿色包：[**Releases · v4.1**](https://github.com/Joker3845/EchoRealm/releases/latest)
 
-- 下载 `EchoRealm-4.0-win64.zip`（约 78.6 MB，已内置 ffmpeg，开箱即用），解压到任意目录，双击 `EchoRealm-4.0\聆境4.0.exe` 即可启动——自带精简 Java 运行时，不用装 JDK
-- 包内为 `聆境4.0.exe` + `runtime\` + `app\`（`MusicPlayer.jar`、依赖 jar、`audio_engine.dll`、Python 脚本、`bin\ffmpeg.exe`），不含任何个人数据（曲库缓存、封面、播放列表、配置均未打入，首次运行自动生成）
+- 下载 `EchoRealm-4.1-win64.zip`（约 90 MB，已内置 ffmpeg 与本地曲库，开箱即用），解压到任意目录，双击 `EchoRealm-4.1\聆境4.0.exe` 即可启动——自带精简 Java 运行时，不用装 JDK
+- 包内为 `聆境4.0.exe` + `runtime\` + `app\`（`MusicPlayer.jar`、依赖 jar、`audio_engine.dll`、Python 脚本、`bin\ffmpeg.exe`），不含任何个人数据
 - 内置的 ffmpeg 为 6.1.1 essentials build（GPL 许可，版权归 FFmpeg 项目），转码 / BPM 与和弦分析 / 母带 / 混音台等功能不用再另外配置
-- AI 扒谱 / 人声分离（demucs）等 Python 脚本功能仍需系统里装有 Python 3.9+ 及对应依赖（见下方「环境要求」），程序从系统 PATH 查找 `python`
-- 曲库 / 歌单数据库功能需要自备 MySQL，参考 `db.properties.example`
+- 曲库 / 播放历史 / 收藏 / BPM 元数据用本地 **SQLite**（`music.db`），**不需要安装 MySQL**
+- 用户数据统一放在 `%APPDATA%\EchoRealm`（配置、歌单、缓存、`music.db`，人声分离等输出在 `output\`）；老版本写在程序目录里的数据，首次启动会自动迁移过去
+- AI 扒谱 / 人声分离（demucs）等 Python 脚本功能仍需系统里装有 Python 3.9+ 及对应依赖（见下方「环境要求」），程序优先读环境变量 `ECHOREALM_PYTHON`，否则从 PATH 查找 `python`
 
 ## 界面截图
 
@@ -35,7 +36,8 @@
 | 音频内核（JNI） | `AudioEngine.java` + `src/c/audio_engine.c` | WASAPI 事件驱动 + waveOut 回退；10 段均衡器（31.5Hz–16kHz，±12dB）；环绕 / 人声增强 / 混响 / 杜比 / 去伴奏；内嵌 dr_libs 直接解码 MP3 / FLAC |
 | 音效与母带 | `MasteringEngine`、`EffectChainEngine`、`CompressorEngine`、`DelayEngine`、`NoiseReduceEngine`、`SideChainEngine`、`StereoEngine`、`AmbienceEngine`、`KtvEngine` | 母带处理、效果链、压缩、延迟、降噪、侧链、立体声展宽、环境音效、KTV 伴唱等 |
 | 在线检索 | `OnlineMusic.java` | 在线歌曲搜索、歌词 / 封面多源抓取（调用第三方公开接口） |
-| 曲库数据库（可选） | `MusicPlayerDB.java` | MySQL 存歌曲元数据、播放历史、收藏；连不上自动降级，不影响播放 |
+| 曲库数据库 | `MusicPlayerDB.java` | 本地 SQLite（`%APPDATA%\EchoRealm\music.db`，免安装）：歌曲元数据、播放历史、收藏、BPM 元数据；异常自动降级，不影响播放 |
+| 路径与配置 | `AppPaths.java` | 程序目录 / 用户数据目录（`%APPDATA%\EchoRealm`）/ 输出目录统一约定，老版本数据自动迁移；Python、ffmpeg 的查找都走这里 |
 | 工具脚本 | `src/python/*.py` | 见下方「Python 工具脚本」 |
 
 ## 目录结构
@@ -45,12 +47,11 @@ EchoRealm-4.0/
 ├── build.bat                编译 Java 源码并打包为 dist\MusicPlayer_<版本>.jar
 ├── run.bat                  以 classes\ + lib\ 直接启动（开发运行用）
 ├── MANIFEST.MF              jar 清单模板（主类 audio.player.MusicPlayerApp）
-├── db.properties.example    MySQL 配置示例，复制为 db.properties 后填写
 ├── icon.png                 应用图标
 ├── gen_icon_green.py        图标生成脚本（需要 Pillow）
-├── lib/                     第三方 jar：gson-2.10.1、mysql-connector-j-8.0.33
+├── lib/                     第三方 jar：gson-2.10.1、sqlite-jdbc-3.46.1.0、slf4j-api / slf4j-nop 2.0.13
 ├── src/
-│   ├── java/audio/player/   Java 源码（40 个文件）
+│   ├── java/audio/player/   Java 源码（41 个文件，AppPaths 统一管理目录）
 │   ├── c/                   音频内核 C 源码 + 单头解码库（dr_flac / dr_mp3 / dr_wav / minimp3）
 │   └── python/              Python 工具脚本（17 个）
 ├── include/win32/           编译 C 内核用到的 7 个 Windows 头文件
@@ -64,9 +65,9 @@ EchoRealm-4.0/
 - Windows 10 / 11 x64（项目只在 Windows 上开发、测试过）
 - JDK 8 及以上（开发时使用 Eclipse Temurin 8）
 - C 编译器：MSVC（Visual Studio，x64 本机工具命令提示符）或 MinGW-w64，用于编译 `audio_engine.dll`
-- Python 3.9+（可选，仅工具脚本使用）：依赖以各脚本顶部的 `import` 为准，常见为 `numpy`、`librosa`、`mutagen`，人声分离需要 `demucs`
-- ffmpeg.exe（可选）：供 Python 脚本转码 / 分析用，放在 PATH 里或按脚本参数传入
-- MySQL 5.7+ / 8.0（可选）：曲库数据库
+- Python 3.9+（可选，仅工具脚本使用）：依赖以各脚本顶部的 `import` 为准，常见为 `numpy`、`librosa`、`mutagen`，人声分离需要 `demucs`；路径可用环境变量 `ECHOREALM_PYTHON` 指定
+- ffmpeg.exe（可选）：绿色包已内置在 `app\bin\`；自己构建时可放 `app\bin\ffmpeg.exe`、设环境变量 `ECHOREALM_FFMPEG`，或让它在 PATH 里
+- 曲库数据库：无需安装，内置 SQLite（数据文件 `%APPDATA%\EchoRealm\music.db`）
 
 ## 构建与运行
 
@@ -79,8 +80,8 @@ build.bat
 run.bat
 ```
 
-- `build.bat` 会清空 `classes\`，用 `lib\` 里的 gson / mysql-connector 编译 `src\java\audio\player\*.java`，产物是 `dist\MusicPlayer_<版本>.jar`。脚本末尾的 `deploy` 分支（`build.bat deploy`）是作者本机部署路径，正常构建用不到，可自行修改或删除。
-- `run.bat` 直接以 `classes\` + `lib\` 启动主类 `audio.player.MusicPlayerApp`，也可以自己用 IDE 打开 `src\java` 作为源码根目录运行。
+- `build.bat` 会清空 `classes\`，用 `lib\` 下的 gson / sqlite-jdbc / slf4j 编译 `src\java\audio\player\*.java`，产物是 `dist\MusicPlayer_<版本>.jar`。脚本末尾的 `deploy` 分支（`build.bat deploy`）会把产物拷到 `..\4.0exe\聆境4.0\app`（打包目录位置不同的话改一下 `APPDIR` 即可）。
+- `run.bat` 直接以 `classes\` + `lib\*` 启动主类 `audio.player.MusicPlayerApp`，也可以自己用 IDE 打开 `src\java` 作为源码根目录运行。用户数据统一写到 `%APPDATA%\EchoRealm`，不会弄脏仓库目录。
 
 ### 2. 编译 C 音频内核（audio_engine.dll）
 
@@ -120,36 +121,43 @@ cl /nologo /LD /O2 /Fe:audio_engine.dll audio_engine.c winmm.lib /I "%JAVA_HOME%
 
 ffmpeg、Demucs 等模型权重不随仓库分发，请按需自行安装。
 
-### 4. 数据库（可选）
+### 4. 本地曲库数据库（SQLite，免安装）
 
-把 `db.properties.example` 复制为 `db.properties` 并填入本机 MySQL 账号，或者设置环境变量 `MUSICPLAYER_DB_PASSWORD` / `MUSICPLAYER_DB_USER`（环境变量优先）。程序首次连接会自动建库建表，也可以手动初始化：
+曲库、播放历史、收藏、BPM/调性元数据都存在用户数据目录下的 `music.db`（SQLite），由 `MusicPlayerDB.java` 首次启动自动建表，无需任何配置。也可以手动初始化 / 查看统计：
 
 ```bat
-java -cp "classes;lib\mysql-connector-j-8.0.33.jar" audio.player.MusicPlayerDB init
+java -cp "classes;lib\*" audio.player.MusicPlayerDB init
 ```
 
-连不上数据库时播放器照常工作，只是不记录播放历史 / 收藏入库。
+数据库读写失败只影响播放历史 / 收藏入库，播放本身不受影响。
 
-## 运行时生成的文件（已在 .gitignore 中排除）
+## 数据目录（用户数据）
 
-`config.properties`（界面状态与音效参数）、`playlist.json`、`recent.json`、`music_meta.json`、`fingerprints.json`、`loudness.json`、`hotkey_config.json`、`mini_player.json`、`mixpresets.json`、`mood.properties`、`db.properties`，以及 `cache/`、`covers/`、`recordings/`、`transcribed/`、`composer_projects/`、`bin/`、`classes/`、`dist/` 等目录。
+程序目录（源码仓库或绿色包的 `app\`）只读；所有运行数据写到 **`%APPDATA%\EchoRealm`**（可用 `-Dechorealm.data=<dir>` 或环境变量 `ECHOREALM_DATA_DIR` 改到别处，做便携版）：
+
+- 配置与缓存：`config.properties`、`playlist.json`、`recent.json`、`favorites.json`、`music_meta.json`、`fingerprints.json`、`loudness.json`、`hotkey_config.json`、`mini_player.json`、`mixpresets.json`、`mood.properties` 等
+- 曲库与素材：`music.db`、`covers/`、`cache/`、`chords/`、`melodies/`、`transcribed/`、`composer_projects/`、`recordings/`
+- 音频成品输出：`output\`（人声分离 / 混音台 / AI 换声，可用环境变量 `ECHOREALM_OUT_DIR` 覆盖）
+
+老版本把数据写在程序目录里的，首次启动新版本时会自动复制过去（原文件保留不动）。
 
 ## 第三方组件与许可
 
 | 组件 | 位置 | 许可 |
 |---|---|---|
 | Gson 2.10.1 | `lib/gson-2.10.1.jar` | Apache-2.0 |
-| MySQL Connector/J 8.0.33 | `lib/mysql-connector-j-8.0.33.jar` | GPLv2 + Universal FOSS Exception |
+| sqlite-jdbc 3.46.1.0（Xerial） | `lib/sqlite-jdbc-3.46.1.0.jar` | Apache-2.0 |
+| SLF4J 2.0.13（api + nop） | `lib/slf4j-api-2.0.13.jar`、`lib/slf4j-nop-2.0.13.jar` | MIT |
 | dr_flac / dr_mp3 / dr_wav | `src/c/dr_*.h` | 公有领域 或 MIT-0（David Reid，dr_libs） |
 | minimp3 | `src/c/minimp3.h` | CC0（公有领域） |
 | Windows 头文件（audioclient.h 等） | `include/win32/` | 版权归 Microsoft / MinGW-w64 项目所有 |
-| ffmpeg、Demucs / PyTorch 等 | 不随仓库分发 | 自行安装并遵守各自许可 |
+| ffmpeg、Demucs / PyTorch 等 | 绿色包内置 ffmpeg；Demucs 等模型不随仓库分发 | 自行安装并遵守各自许可 |
 
 本项目自身代码以 **MIT License** 发布，全文见 [LICENSE](LICENSE)。
 
 ## 已知限制
 
-- 源码中保留了作者本机的一些默认路径（如 `D:\音乐`、`C:\Users\Administrator\Music`、`src\python\...` 相对路径等），换一台机器运行时按需修改，或在界面里重新选择目录。
-- Python / AI 相关功能依赖本机安装的 Python 环境、ffmpeg 及模型，缺失时对应功能不可用，不影响基本播放。
+- 首次运行没有曲库：在界面里选择自己的音乐文件夹扫描（源码里已不再写死任何作者本机路径）。
+- Python / AI 相关功能（AI 扒谱、人声分离 demucs、RVC 换声等）依赖本机安装的 Python 环境、ffmpeg（绿色包已带）及模型权重，缺失时对应功能不可用，不影响基本播放。
 - 在线搜索、歌词、封面抓取使用的是第三方平台的公开接口，可能随时失效或变更；仅供学习交流，音乐内容与接口归各平台所有。
 - 仅支持 Windows。
