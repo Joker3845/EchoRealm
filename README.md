@@ -6,14 +6,23 @@
 
 ## 下载（Windows 绿色版）
 
-不想自己编译的话，可以直接下载打好的免安装绿色包：[**Releases · v4.1**](https://github.com/Joker3845/EchoRealm/releases/latest)
+不想自己编译的话，可以直接下载打好的免安装绿色包：[**Releases · v4.1.1**](https://github.com/Joker3845/EchoRealm/releases/latest)
 
-- 下载 `EchoRealm-4.1-win64.zip`（约 90 MB，已内置 ffmpeg 与本地曲库，开箱即用），解压到任意目录，双击 `EchoRealm-4.1\聆境4.0.exe` 即可启动——自带精简 Java 运行时，不用装 JDK
-- 包内为 `聆境4.0.exe` + `runtime\` + `app\`（`MusicPlayer.jar`、依赖 jar、`audio_engine.dll`、Python 脚本、`bin\ffmpeg.exe`），不含任何个人数据
+两个包，按需选一个（都内置 ffmpeg + 便携 Python 3.14 运行时，解压到任意目录，双击 `EchoRealm-4.1\聆境4.0.exe` 即可启动——自带精简 Java 运行时，不用装 JDK）：
+
+| 包 | 大小 | 内容 |
+|---|---|---|
+| `EchoRealm-4.1.1-win64.zip` | 约 117 MB | **标准版**：内置 ffmpeg + 便携 Python（numpy / mutagen / opencc / soundfile）——扫描、BPM / 调性 / 和弦、指纹、响度、变调、歌词抓取、转码、去乱码名全部开箱即用 |
+| `EchoRealm-4.1.1-win64-ai.zip` | 约 430 MB | **AI 完整版**：标准版 + CPU 版 PyTorch / Demucs / librosa + htdemucs 模型权重（`torch_cache\`）——AI 人声 / 伴奏 / 分轨分离、AI Mood 情绪分析离线开箱即用，不用装任何 Python |
+
+- 包内为 `聆境4.0.exe` + `runtime\` + `app\`（`MusicPlayer.jar`、依赖 jar、`audio_engine.dll`、Python 脚本、`bin\ffmpeg.exe`）+ `python3147\`（便携 Python 运行时；AI 完整版另有 `torch_cache\`），不含任何个人数据
 - 内置的 ffmpeg 为 6.1.1 essentials build（GPL 许可，版权归 FFmpeg 项目），转码 / BPM 与和弦分析 / 母带 / 混音台等功能不用再另外配置
 - 曲库 / 播放历史 / 收藏 / BPM 元数据用本地 **SQLite**（`music.db`），**不需要安装 MySQL**
 - 用户数据统一放在 `%APPDATA%\EchoRealm`（配置、歌单、缓存、`music.db`，人声分离等输出在 `output\`）；老版本写在程序目录里的数据，首次启动会自动迁移过去
-- AI 扒谱 / 人声分离（demucs）等 Python 脚本功能仍需系统里装有 Python 3.9+ 及对应依赖（见下方「环境要求」），程序优先读环境变量 `ECHOREALM_PYTHON`，否则从 PATH 查找 `python`
+- **Python 查找顺序**：环境变量 `ECHOREALM_PYTHON` → 随包 `python3147\python.exe` → 系统 `python`。想用自己本机的 GPU 版 PyTorch 跑人声分离，把 `ECHOREALM_PYTHON` 指过去即可（随包版是 CPU 推理：一首 4 分钟歌约 20～30 分钟，GPU 约 1 分钟）
+- 两项仍不随包分发（体积 / 版权原因），缺失时程序会给中文提示、不会无声失败：
+  - **AI 换声（RVC）**：需要 `ai_covers.py` 与音色模型，把 `ai-vocal\` 目录放到安装根（或设环境变量 `ECHOREALM_AI_DIR`）即可启用
+  - **AI 扒谱 / 旋律提取（Basic Pitch）**：需要 TensorFlow，随包 Python 3.14 装不了，自行装 Python 3.11 + `pip install basic-pitch`，程序会自动找装得上的那个 Python
 
 ## 界面截图
 
@@ -65,7 +74,7 @@ EchoRealm-4.0/
 - Windows 10 / 11 x64（项目只在 Windows 上开发、测试过）
 - JDK 8 及以上（开发时使用 Eclipse Temurin 8）
 - C 编译器：MSVC（Visual Studio，x64 本机工具命令提示符）或 MinGW-w64，用于编译 `audio_engine.dll`
-- Python 3.9+（可选，仅工具脚本使用）：依赖以各脚本顶部的 `import` 为准，常见为 `numpy`、`librosa`、`mutagen`，人声分离需要 `demucs`；路径可用环境变量 `ECHOREALM_PYTHON` 指定
+- Python 3.9+（可选，仅工具脚本使用）：绿色包已内置便携 Python 3.14（标准版：`numpy` / `mutagen` / `opencc` / `soundfile`；AI 完整版另含 `torch` CPU / `demucs` / `librosa` 与 htdemucs 权重），不用另装；自己有 Python 环境可用环境变量 `ECHOREALM_PYTHON` 指定。`basic-pitch`（扒谱 / 旋律）需要 TensorFlow，仅支持到 Python 3.11，程序会自动挑装得上的解释器
 - ffmpeg.exe（可选）：绿色包已内置在 `app\bin\`；自己构建时可放 `app\bin\ffmpeg.exe`、设环境变量 `ECHOREALM_FFMPEG`，或让它在 PATH 里
 - 曲库数据库：无需安装，内置 SQLite（数据文件 `%APPDATA%\EchoRealm\music.db`）
 
@@ -119,7 +128,7 @@ cl /nologo /LD /O2 /Fe:audio_engine.dll audio_engine.c winmm.lib /I "%JAVA_HOME%
 | `time_stretch.py` | 变速不变调 / BPM 对齐 |
 | `vocal_split.py` | AI 人声 / 伴奏分离（Demucs htdemucs，GPU / CPU 自动） |
 
-ffmpeg、Demucs 等模型权重不随仓库分发，请按需自行安装。
+绿色包内置 ffmpeg 与便携 Python 运行时（`python3147\`）；Demucs 模型权重只在「AI 完整版」里带（`torch_cache\`），AI 换声 RVC 的 `ai-vocal\` 引擎与音色模型不随包分发，按需放安装根或设 `ECHOREALM_AI_DIR`。
 
 ### 4. 本地曲库数据库（SQLite，免安装）
 
@@ -151,13 +160,15 @@ java -cp "classes;lib\*" audio.player.MusicPlayerDB init
 | dr_flac / dr_mp3 / dr_wav | `src/c/dr_*.h` | 公有领域 或 MIT-0（David Reid，dr_libs） |
 | minimp3 | `src/c/minimp3.h` | CC0（公有领域） |
 | Windows 头文件（audioclient.h 等） | `include/win32/` | 版权归 Microsoft / MinGW-w64 项目所有 |
-| ffmpeg、Demucs / PyTorch 等 | 绿色包内置 ffmpeg；Demucs 等模型不随仓库分发 | 自行安装并遵守各自许可 |
+| ffmpeg、便携 Python 与依赖库 | 绿色包内置（`app\bin\ffmpeg.exe`、`python3147\`） | FFmpeg 为 GPL；Python 为 PSF License；numpy / scipy（BSD）、mutagen（GPL-2.0）、opencc（Apache-2.0）、PyTorch（BSD）、Demucs（MIT）等各归其许可 |
+| Demucs htdemucs 模型权重 | 仅 AI 完整版 `torch_cache\` | 版权归 Demucs（Meta）作者，MIT |
 
 本项目自身代码以 **MIT License** 发布，全文见 [LICENSE](LICENSE)。
 
 ## 已知限制
 
 - 首次运行没有曲库：在界面里选择自己的音乐文件夹扫描（源码里已不再写死任何作者本机路径）。
-- Python / AI 相关功能（AI 扒谱、人声分离 demucs、RVC 换声等）依赖本机安装的 Python 环境、ffmpeg（绿色包已带）及模型权重，缺失时对应功能不可用，不影响基本播放。
+- 标准版 / AI 完整版都自带 Python 运行时与 ffmpeg，核心脚本功能开箱即用；CPU 版 PyTorch 分离人声较慢（约 20～30 分钟 / 4 分钟歌），想快请用 `ECHOREALM_PYTHON` 指向自己的 GPU Python。
+- AI 扒谱 / 旋律（Basic Pitch，需 TensorFlow + Python 3.11）与 AI 换声（`ai-vocal\` 引擎 + 音色模型）仍未随包分发，缺失时点击对应菜单会直接提示缺什么、放哪里，不影响其他功能与播放。
 - 在线搜索、歌词、封面抓取使用的是第三方平台的公开接口，可能随时失效或变更；仅供学习交流，音乐内容与接口归各平台所有。
 - 仅支持 Windows。

@@ -23,6 +23,7 @@ import java.util.List;
  *   -Dechorealm.data=<dir> / ECHOREALM_DATA_DIR=<dir>
  *   -Dechorealm.out=<dir>  / ECHOREALM_OUT_DIR=<dir>
  *   ECHOREALM_PYTHON=<python.exe> 指定 Python，ECHOREALM_FFMPEG=<ffmpeg.exe> 指定 ffmpeg
+ *   ECHOREALM_AI_DIR=<dir> 指定 ai-vocal（AI 换声 RVC）工作目录
  *
  * 老版本曾把数据直接写在程序目录（app\）里，首次启动新版本时会自动把老数据搬到 DATA_DIR。
  */
@@ -197,17 +198,24 @@ public final class AppPaths {
         return "ffmpeg";
     }
 
-    /** AI 换声（RVC）工作目录：安装根\ai-vocal 或 app\ai-vocal */
+    /** AI 换声（RVC）工作目录：ECHOREALM_AI_DIR → app\ai-vocal → 安装根\ai-vocal → 数据目录\ai-vocal */
     public static String findAiBase() {
+        String env = System.getenv("ECHOREALM_AI_DIR");
+        if (env != null && new File(env.trim()).isDirectory()) return new File(env.trim()).getAbsolutePath();
         File[] cands = {
             new File(APP_DIR, "ai-vocal"),
             new File(APP_DIR, "..\\ai-vocal"),
-            new File(APP_DIR, "..\\..\\ai-vocal")
+            new File(APP_DIR, "..\\..\\ai-vocal"),
+            new File(DATA_DIR, "ai-vocal")
         };
-        for (File f : cands) {
+        for (int i = 0; i < cands.length - 1; i++) {
+            File f = cands[i];
             try {
                 if (f.isDirectory() && new File(f, "ai_covers.py").exists()) return f.getCanonicalPath();
             } catch (Throwable ignored) {}
+        }
+        for (File f : new File[]{cands[0], cands[1], cands[3]}) {
+            if (f.isDirectory()) return f.getAbsolutePath();
         }
         return cands[1].getAbsolutePath();
     }

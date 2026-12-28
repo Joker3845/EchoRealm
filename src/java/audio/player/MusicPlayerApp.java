@@ -54,6 +54,15 @@ public class MusicPlayerApp {
         return "python";
     }
 
+    /** 指定解释器能否 import 某模块（AI 功能执行前的环境提示用） */
+    private static boolean pyHasModule(String py, String mod) {
+        try {
+            Process p = new ProcessBuilder(py, "-c", "import " + mod)
+                    .redirectErrorStream(true).start();
+            return p.waitFor() == 0;
+        } catch (Exception e) { return false; }
+    }
+
     /* AI 换声的解释器（RVC/torch）：随包 python3147，没有就回退 PATH 里的 python */
     private static String detectRvcPython() {
         String[] cands = AppPaths.pythonCandidates();
@@ -62,6 +71,19 @@ public class MusicPlayerApp {
             if (new File(c).exists()) return c;
         }
         return "python";
+    }
+
+    /* Basic Pitch 解释器探测：优先环境变量/随包，再 PATH 里的 python、python3.11；都没有就退回 RVC_PY */
+    private static String detectBasicPitchPython() {
+        java.util.LinkedHashSet<String> cands = new java.util.LinkedHashSet<>();
+        for (String c : AppPaths.pythonCandidates()) {
+            if ("python".equals(c) || "python3".equals(c) || new File(c).isFile()) cands.add(c);
+        }
+        cands.add("python3.11");
+        for (String c : cands) {
+            if (pyHasModule(c, "basic_pitch")) return c;
+        }
+        return detectRvcPython();
     }
 
     /* 和弦识别的解释器：需要 numpy（chord_detect.py 是纯 numpy 管线，和 bpm_detect 一个套路）。 */
@@ -107,6 +129,9 @@ public class MusicPlayerApp {
 
     /* ---- AI 换声（RVC 变声） ---- */
     private static final String RVC_PY = detectRvcPython();                /* RVC 专用解释器（torch 装在这里） */
+    /* 扒谱/旋律（Basic Pitch，需要 TensorFlow）的解释器：找系统里第一个装得上 basic_pitch 的 Python；
+     * 随包 Python 3.14 装不了 TF，所以本机照旧用系统 Python 3.11 —— 找不到时退回 RVC_PY，由脚本报错提示。 */
+    private static final String BASIC_PY = detectBasicPitchPython();
     private static final String AI_BASE = detectAiBase();                  /* ai-vocal 工作目录 */
     private static final String AI_COVERS = AI_BASE + "\\ai_covers.py";
     private static final String AI_WORK_DIR = AI_BASE;
@@ -464,6 +489,10 @@ public class MusicPlayerApp {
         /* 4.1：用户数据目录统一走 %APPDATA%\EchoRealm。进程工作目录切到 DATA_DIR，
          * 原来以 user.dir 相对路径落盘的数据（编曲台工程 / 录音 / 样本 / 配置等）跟着进去，程序目录保持只读。 */
         System.setProperty("user.dir", AppPaths.DATA_DIR);
+        /* 4.1.1 环境自检：启动记一行，排查 AI/扫描问题先看 debug.log 这一行 */
+        debugLog("环境: APP=" + BASE_DIR + " | DATA=" + USER_DIR + " | python=" + PYTHON
+                + " | chordPy=" + CHORD_PY + " | rvcPy=" + RVC_PY + " | ffmpeg=" + FFMPEG
+                + " | ai=" + AI_BASE + (new File(AI_COVERS).isFile() ? "(就绪)" : "(缺 ai_covers.py)"));
         /* 高 DPI 感知：高分屏/系统缩放下字体不糊不小 */
         System.setProperty("sun.java2d.uiScale.enabled", "true");
         System.setProperty("sun.java2d.dpiaware", "true");
@@ -4707,10 +4736,23 @@ public class MusicPlayerApp {
             statusLabel.setText("AI 换声进行中，请稍候…");
             return;
         }
+        File aiScript = new File(AI_COVERS);
+        if (!aiScript.isFile()) {
+            String msg = "AI 换声引擎未安装：缺少 " + AI_COVERS + "（把 ai-vocal 目录放到安装根即可）";
+            statusLabel.setText(msg);
+            setStatus(msg, 1);
+            return;
+        }
         File modelFile = new File(AI_BASE + "\\rvc\\assets\\weights\\" + AI_MODEL);
         if (!modelFile.exists()) {
             statusLabel.setText("缺少周杰伦模型 jay2004.pth！请放入 " + AI_BASE + "\\rvc\\assets\\weights\\");
             setStatus("缺少周杰伦模型 jay2004.pth！请放入 " + AI_BASE + "\\rvc\\assets\\weights\\", 1);
+            return;
+        }
+        if (!pyHasModule(RVC_PY, "torch")) {
+            String msg = "AI 换声需要 PyTorch：当前 Python 没装 torch（请用「AI 完整版」包，或 pip install torch）";
+            statusLabel.setText(msg);
+            setStatus(msg, 1);
             return;
         }
         aiWorking = true;
@@ -4746,8 +4788,8 @@ public class MusicPlayerApp {
                         addAiResultToList(out, s);
                         statusLabel.setText("AI 换声完成：" + out.getName());
                     } else {
-                        statusLabel.setText("AI 换声失败（详见 D:\\EchoRealm\\ai-vocal 日志），已保持原样");
-                        setStatus("AI 换声失败（详见 D:\\EchoRealm\\ai-vocal 日志），已保持原样", 2);
+                        statusLabel.setText("AI 换声失败（详见 " + AI_BASE + " 日志），已保持原样");
+                        setStatus("AI 换声失败（详见 " + AI_BASE + " 日志），已保持原样", 2);
                     }
                 } catch (Exception e) {
                     statusLabel.setText("AI 换声异常：" + e.getMessage());
@@ -4795,7 +4837,7 @@ public class MusicPlayerApp {
                 try {
                     File midi = new File(System.getProperty("java.io.tmpdir"),
                             "transcribe_" + System.currentTimeMillis() + ".mid");
-                    ProcessBuilder pb = new ProcessBuilder(detectRvcPython(),  /* Basic Pitch 装在 Python311 */
+                    ProcessBuilder pb = new ProcessBuilder(BASIC_PY,  /* Basic Pitch 装在系统 Python311 */
                             TRANS_SCRIPT,
                             "--in", src.getAbsolutePath(), "--out", midi.getAbsolutePath());
                     pb.redirectErrorStream(true);
@@ -5001,7 +5043,7 @@ public class MusicPlayerApp {
                             "melody_" + System.currentTimeMillis() + ".mid");
                     new File(MELODY_DIR).mkdirs();
                     java.util.List<String> cmd = new java.util.ArrayList<>();
-                    cmd.add(detectRvcPython());                    /* Basic Pitch 装在 Python311 */
+                    cmd.add(BASIC_PY);                    /* Basic Pitch 装在系统 Python311 */
                     cmd.add(MELODY_SCRIPT);
                     cmd.add("--in"); cmd.add(src.getAbsolutePath());
                     cmd.add("--out"); cmd.add(tmpMidi.getAbsolutePath());
@@ -5161,7 +5203,7 @@ public class MusicPlayerApp {
                                 "melody_" + System.currentTimeMillis() + ".mid");
                         new File(MELODY_DIR).mkdirs();
                         java.util.List<String> cmd = new java.util.ArrayList<>();
-                        cmd.add(detectRvcPython()); cmd.add(MELODY_SCRIPT);
+                        cmd.add(BASIC_PY); cmd.add(MELODY_SCRIPT);
                         cmd.add("--in"); cmd.add(src.getAbsolutePath());
                         cmd.add("--out"); cmd.add(tmpMidi.getAbsolutePath());
                         cmd.add("--json"); cmd.add(melodyJson.getAbsolutePath());
