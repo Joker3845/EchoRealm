@@ -25,8 +25,10 @@ public class AudioEngine {
                     if (f != null) dll = new File(f, "audio_engine.dll");
                 } catch (Exception ignored) {}
             }
-            /* 开发态兜底（源码直跑）：跟随运行目录，不硬编码绝对路径 */
-            if (!dll.exists()) dll = new File(System.getProperty("user.dir"), "audio_engine.dll");
+            /* 开发态兜底：user.dir 已被改成用户数据目录（4.1 起），按 AppPaths 找到程序目录再找一次 */
+            if (!dll.exists()) {
+                try { dll = new File(AppPaths.APP_DIR, "audio_engine.dll"); } catch (Throwable ignored) {}
+            }
             if (dll.exists()) {
                 System.load(dll.getAbsolutePath());
                 ok = true;

@@ -499,6 +499,10 @@ public class ComposerPanel extends JPanel {
     private boolean panEdit = false;        /* C1 声像自动化编辑模式 */
     private boolean keyPlay = false;        /* 键盘弹奏模式 */
     private boolean noteRecord = false;     /* 键盘录制模式（播放中写入卷帘） */
+    private javax.sound.midi.MidiDevice midiInDev;      /* 4.3：外接 MIDI 键盘输入设备 */
+    private javax.sound.midi.Transmitter midiInTrans;
+    private javax.sound.midi.Receiver midiInRecv;
+    private JToggleButton midiBtn = null;               /* 4.3：工具栏「MIDI 键盘」开关 */
     private double[] envDragPoint = null;   /* 正在拖动的包络控制点 */
     private List<double[]> tempoMap = new ArrayList<>();  /* 速度曲线控制点 {拍, BPM}，空=全程恒定 */
     private boolean tempoEdit = false;      /* 速度曲线编辑模式 */
@@ -930,6 +934,13 @@ public class ComposerPanel extends JPanel {
         darkButton(keyBtn);
         keyBtn.addActionListener(e -> keyPlay = keyBtn.isSelected());
         bar.add(keyBtn);
+        /* 4.3：外接 MIDI 键盘实时输入（USB MIDI 键盘弹键即响；开「录制音符」写入选中轨） */
+        JToggleButton midiKeyboardBtn = new JToggleButton("MIDI 键盘", false);
+        midiKeyboardBtn.setToolTipText("外接 USB MIDI 键盘实时弹奏：插上键盘后点亮，按琴键即用选中轨音色发声；再开「录制音符」则把弹的音写进卷帘");
+        darkButton(midiKeyboardBtn);
+        midiKeyboardBtn.addActionListener(e -> setMidiInput(midiKeyboardBtn.isSelected(), midiKeyboardBtn));
+        this.midiBtn = midiKeyboardBtn;
+        bar.add(midiKeyboardBtn);
         JToggleButton recNoteBtn = new JToggleButton("录制音符", false);
         recNoteBtn.setToolTipText("开启后播放中按键盘 = 把弹的音写进卷帘当前播放位置（像 DAW 的 MIDI 录制）");
         darkButton(recNoteBtn);
@@ -1120,6 +1131,84 @@ public class ComposerPanel extends JPanel {
         } });
         /* v3.3 快捷键自定义：播放/暂停、撤销 不再静态绑定 InputMap，改由 hotkey_config.json 驱动（dispatcher 统一处理） */
         initHotkeys();
+    }
+
+    /* ==================== 4.3：外接 MIDI 键盘实时输入 ==================== */
+    private void midiStatus(String msg) {
+        if (statusMsg != null) statusMsg.setText(msg);
+        if (posLabel != null) posLabel.setText(msg);
+    }
+
+    /** 打开/关闭外接 MIDI 输入设备（自动跳过 Java 自带软合成器与音序器，只挑硬件输入口） */
+    private void setMidiInput(boolean on, JToggleButton btn) {
+        closeMidiInput();
+        if (!on) { midiStatus("MIDI 键盘输入已关闭"); return; }
+        try {
+            javax.sound.midi.MidiDevice.Info picked = null;
+            StringBuilder names = new StringBuilder();
+            for (javax.sound.midi.MidiDevice.Info info : MidiSystem.getMidiDeviceInfo()) {
+                String nm = info.getName() == null ? "" : info.getName();
+                String low = nm.toLowerCase();
+                if (low.contains("gervill") || low.contains("java sound") || low.contains("sequencer")
+                        || low.contains("real time") || low.contains("realtimesequencer") || low.contains("软件")) continue;
+                javax.sound.midi.MidiDevice d = MidiSystem.getMidiDevice(info);
+                if (d.getMaxTransmitters() == 0) { try { d.close(); } catch (Exception ignored) {} continue; }   /* 只能收不能发的不算输入 */
+                if (names.length() > 0) names.append(" / ");
+                names.append(nm);
+                if (picked == null) picked = info;
+            }
+            if (picked == null) {
+                if (btn != null) btn.setSelected(false);
+                midiStatus("未发现外接 MIDI 键盘：把 USB 键盘插上后再点一次「MIDI 键盘」");
+                return;
+            }
+            javax.sound.midi.MidiDevice dev = MidiSystem.getMidiDevice(picked);
+            dev.open();
+            javax.sound.midi.Transmitter tr = dev.getTransmitter();
+            javax.sound.midi.Receiver rec = new javax.sound.midi.Receiver() {
+                @Override public void send(javax.sound.midi.MidiMessage message, long timeStamp) {
+                    if (!(message instanceof ShortMessage)) return;
+                    ShortMessage sm = (ShortMessage) message;
+                    int cmd = sm.getCommand();
+                    if (cmd == ShortMessage.NOTE_ON && sm.getData2() > 0) {
+                        final int pitch = Math.max(0, Math.min(127, sm.getData1()));
+                        final double vel = Math.max(0.1, Math.min(1.0, sm.getData2() / 127.0));
+                        javax.swing.SwingUtilities.invokeLater(() -> acceptMidiNoteOn(pitch, vel));
+                    }
+                }
+                @Override public void close() {}
+            };
+            tr.setReceiver(rec);
+            midiInDev = dev; midiInTrans = tr; midiInRecv = rec;
+            midiStatus("MIDI 键盘已连接：" + picked.getName() + "（弹键即响；开「录制音符」写入选中轨）");
+        } catch (Throwable ex) {
+            closeMidiInput();
+            if (btn != null) btn.setSelected(false);
+            midiStatus("MIDI 键盘连接失败：" + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage()));
+        }
+    }
+
+    /** 收到外接键盘一个音：实时发声；「录制音符」开启时写入选中轨当前播放位置（0.5 拍） */
+    private void acceptMidiNoteOn(int pitch, double vel) {
+        if (selTrack == null) return;
+        if (noteRecord && selTrack.audioFile == null) {
+            pushUndo();
+            double beat = Math.max(0, Math.min(totalBeats - 0.25, Math.floor(playPos * 2) / 2));
+            Note n = new Note(beat, 0.5, pitch);
+            n.vel = vel;
+            selTrack.notes.add(n);
+            selTrack.notes.sort((a, b) -> Double.compare(a.start, b.start));
+            roll.repaint();
+        }
+        previewNote(pitch);
+        midiStatus("MIDI 输入：" + noteName(pitch) + String.format("（力度 %.2f）", vel) + (noteRecord ? " 已写入「" + selTrack.name + "」" : ""));
+    }
+
+    private void closeMidiInput() {
+        try { if (midiInTrans != null) midiInTrans.close(); } catch (Exception ignored) {}
+        try { if (midiInRecv != null) midiInRecv.close(); } catch (Exception ignored) {}
+        try { if (midiInDev != null) midiInDev.close(); } catch (Exception ignored) {}
+        midiInDev = null; midiInTrans = null; midiInRecv = null;
     }
 
     /** 键盘弹奏：按琴键 → 实时预览发声（选中轨音色）；录制开启则同时写入卷帘当前播放位置 */

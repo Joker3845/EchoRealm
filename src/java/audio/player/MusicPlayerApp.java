@@ -256,6 +256,17 @@ public class MusicPlayerApp {
     private JLabel mixMasterLufsLabel;             /* 处理前后 LUFS 显示 */
     /* ---- X3 听歌报告（v3.6） ---- */
     private JPanel navReportItem;                   /* 导航「听歌报告」 */
+    private JPanel navSmartItem;                    /* 4.3：导航「智能歌单」 */
+    private JPanel smartFilterRow;                  /* 4.3：智能歌单规则行 */
+    private RoundedButton[] smartFilterBtns = new RoundedButton[4];
+    private int smartFilter = 0;
+    private static final String[] SMART_FILTER_NAMES = {"跑步燃曲", "安静放松", "高能热歌", "深夜耳语"};
+    private static final String[] SMART_FILTER_DESC = {
+            "跑步燃曲：BPM 120-190，按节奏从快到慢排",
+            "安静放松：BPM 低于 100（没测 BPM 的看响度 ≤ -15 LUFS），由慢到快",
+            "高能热歌：响度 ≥ -12 LUFS 或 BPM ≥ 150，最炸的排前面",
+            "深夜耳语：响度 ≤ -16 LUFS 或 BPM ≤ 85，最轻的排前面"
+    };
     private JPanel headCards, bodyCards;            /* 主内容区表格卡片容器（保持原有表格布局） */
     private boolean reportInited = false;           /* 4.0.1：报告卡片首次点击时惰性构建 */
     private JLabel reportRefreshing;
@@ -1998,6 +2009,10 @@ public class MusicPlayerApp {
         navFavItem = new RoundedNav(new NavIcon(NavIcon.FAV, 16, C_SUB), "我的收藏", this::showFavView);
         navItems.add(navFavItem);
 
+        /* 4.3 智能歌单：按 BPM / 响度自动分类 */
+        navSmartItem = new RoundedNav(new NavIcon(NavIcon.AI, 16, C_SUB), "智能歌单", this::showSmartView);
+        navItems.add(navSmartItem);
+
         /* X3 听歌报告（v3.6）：独立报告窗口入口 */
         navReportItem = new RoundedNav(new NavIcon(NavIcon.REPORT, 16, C_SUB), "听歌报告", this::showReportView);
         navItems.add(navReportItem);
@@ -2251,11 +2266,28 @@ public class MusicPlayerApp {
             splitFilterRow.add(b);
         }
         splitFilterRow.setVisible(false);
+        /* 4.3 智能歌单规则行：跑步燃曲 / 安静放松 / 高能热歌 / 深夜耳语 */
+        smartFilterRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        smartFilterRow.setBackground(C_PANEL);
+        for (int i = 0; i < 4; i++) {
+            final int f = i;
+            RoundedButton b = new RoundedButton(SMART_FILTER_NAMES[i], C_PANEL2);
+            b.setMargin(new Insets(2, 8, 2, 8));
+            b.setPreferredSize(new Dimension(86, 24));
+            b.addActionListener(e -> { smartFilter = f; showSmartView(); });
+            smartFilterBtns[i] = b;
+            smartFilterRow.add(b);
+        }
+        smartFilterRow.setVisible(false);
         /* X4：批量操作工具栏行 + 分离筛选行 共用 SOUTH（竖排两层） */
         JPanel headSouth = new JPanel(new BorderLayout());
         headSouth.setBackground(C_PANEL);
         headSouth.add(batchToolbarRow, BorderLayout.NORTH);
-        headSouth.add(splitFilterRow, BorderLayout.SOUTH);
+        JPanel filterStack = new JPanel(new BorderLayout());
+        filterStack.setBackground(C_PANEL);
+        filterStack.add(splitFilterRow, BorderLayout.NORTH);
+        filterStack.add(smartFilterRow, BorderLayout.SOUTH);
+        headSouth.add(filterStack, BorderLayout.SOUTH);
         tableHead.add(headSouth, BorderLayout.SOUTH);
 
         JPanel center = new JPanel(new BorderLayout());
@@ -3805,6 +3837,7 @@ public class MusicPlayerApp {
     private void showLocalView() {
         viewState = 0;
         if (splitFilterRow != null) splitFilterRow.setVisible(false);
+        if (smartFilterRow != null) smartFilterRow.setVisible(false);
         if (batchToolbarRow != null) batchToolbarRow.setVisible(true);   /* v3.5：批量工具栏仅本地音乐页显示 */
         showTableCards();
         viewBase = songs;
@@ -3823,6 +3856,7 @@ public class MusicPlayerApp {
     private void showRecentView() {
         viewState = 1;
         if (splitFilterRow != null) splitFilterRow.setVisible(false);
+        if (smartFilterRow != null) smartFilterRow.setVisible(false);
         if (batchToolbarRow != null) batchToolbarRow.setVisible(false);   /* 仅本地音乐页显示 */
         showTableCards();
         /* 先用本地记录（毫秒级）立即渲染，免得 UI 线程同步查 MySQL 卡顿；
@@ -3846,6 +3880,7 @@ public class MusicPlayerApp {
     private void showFavView() {
         viewState = 4;
         if (splitFilterRow != null) splitFilterRow.setVisible(false);
+        if (smartFilterRow != null) smartFilterRow.setVisible(false);
         if (batchToolbarRow != null) batchToolbarRow.setVisible(false);   /* 仅本地音乐页显示 */
         showTableCards();
         List<Song> favs = new ArrayList<>();
@@ -3921,6 +3956,7 @@ public class MusicPlayerApp {
     /** 「已分离」视图：列出已分离缓存的歌，可按 人声/不插电/混音台/全部分离 细分 */
     private void showSplitView() {
         viewState = 2;
+        if (smartFilterRow != null) smartFilterRow.setVisible(false);
         if (splitFilterRow != null) splitFilterRow.setVisible(true);
         if (batchToolbarRow != null) batchToolbarRow.setVisible(false);   /* 仅本地音乐页显示 */
         showTableCards();
@@ -3967,6 +4003,7 @@ public class MusicPlayerApp {
     private void showAiView() {
         viewState = 3;
         if (splitFilterRow != null) splitFilterRow.setVisible(false);
+        if (smartFilterRow != null) smartFilterRow.setVisible(false);
         if (batchToolbarRow != null) batchToolbarRow.setVisible(false);   /* 仅本地音乐页显示 */
         showTableCards();
         List<Song> ais = new ArrayList<>();
@@ -3985,6 +4022,61 @@ public class MusicPlayerApp {
                     : "AI 换声 · " + ais.size() + " 首");
         }
         setNavHighlight(3);
+    }
+
+    /* ==================== 4.3 智能歌单（按 BPM / 响度自动分类） ==================== */
+    private void showSmartView() {
+        viewState = 6;
+        if (splitFilterRow != null) splitFilterRow.setVisible(false);
+        if (smartFilterRow != null) smartFilterRow.setVisible(true);
+        if (batchToolbarRow != null) batchToolbarRow.setVisible(false);
+        showTableCards();
+        refreshSmartFilterBtns();
+        if (searchField != null) searchField.setText("");
+        List<Song> list = new ArrayList<>();
+        for (Song s : songs) if (smartMatch(s, smartFilter)) list.add(s);
+        final int f = smartFilter;
+        list.sort((a, b) -> {
+            Double ba = bpmCache.get(a.path), bb = bpmCache.get(b.path);
+            Double la = loudCache.get(a.path), lb = loudCache.get(b.path);
+            double va = ba != null ? ba : (la != null ? la : 0);
+            double vb = bb != null ? bb : (lb != null ? lb : 0);
+            switch (f) {
+                case 0: return Double.compare(bb != null ? bb : -1, ba != null ? ba : -1);   /* 跑步：BPM 从快到慢 */
+                case 1: return Double.compare(va, vb);                                        /* 安静：由慢到快 */
+                case 2: return Double.compare(lb != null ? lb : -99, la != null ? la : -99);  /* 高能：响度从高到低 */
+                default: return Double.compare(la != null ? la : 99, lb != null ? lb : 99);    /* 深夜：响度从低到高 */
+            }
+        });
+        viewBase = list;
+        DefaultListModel<Song> m = new DefaultListModel<>();
+        for (Song s : list) m.addElement(s);
+        songTableModel.setSource(m);
+        if (tableTitleRef != null) {
+            tableTitleRef.setText(SMART_FILTER_NAMES[f] + " · " + list.size() + " 首"
+                    + (list.isEmpty() ? "（先点右上角搜索框旁的在线分析/播放几首，BPM 和响度会自动入库）" : ""));
+        }
+        statusLabel.setText(SMART_FILTER_DESC[f]);
+        setNavHighlight(6);
+    }
+
+    /** 规则判断：0 跑步燃曲 1 安静放松 2 高能热歌 3 深夜耳语 */
+    private boolean smartMatch(Song s, int f) {
+        Double b = bpmCache.get(s.path);
+        Double l = loudCache.get(s.path);
+        switch (f) {
+            case 0: return b != null && b >= 120 && b <= 190;
+            case 1: return (b != null && b > 0 && b < 100) || (b == null && l != null && l <= -15);
+            case 2: return (l != null && l >= -12) || (b != null && b >= 150);
+            default: return (l != null && l <= -16) || (b != null && b > 0 && b <= 85);
+        }
+    }
+
+    private void refreshSmartFilterBtns() {
+        if (smartFilterBtns == null) return;
+        for (int i = 0; i < smartFilterBtns.length; i++) {
+            if (smartFilterBtns[i] != null) smartFilterBtns[i].setOn(i == smartFilter);
+        }
     }
 
     /* ==================== X3 听歌报告（v3.6，独立窗口·与主程序共享统计后台） ==================== */
@@ -4396,6 +4488,7 @@ public class MusicPlayerApp {
         ((RoundedNav) navAiItem).setActive(active == 3);
         ((RoundedNav) navFavItem).setActive(active == 4);
         if (navReportItem != null) ((RoundedNav) navReportItem).setActive(active == 5);
+        if (navSmartItem != null) ((RoundedNav) navSmartItem).setActive(active == 6);
     }
 
     /* ---------- 播放列表右键菜单 ---------- */
@@ -5491,6 +5584,7 @@ public class MusicPlayerApp {
     private volatile boolean loudnessOn = true;   /* 响度自动补偿开关 */
     private volatile boolean loudWorking = false; /* 测量防并发 */
     private FlatTextButton loudBtn;               /* 响度开关按钮 */
+    private FlatTextButton fadeBtn, djBtn;        /* 4.3：淡入淡出 / 自动串烧开关 */
     /* ---- HiFi 比特直通（4.2 大功能1）：旁路全部染色 DSP，原生规格直通；临时试听，重启默认关 ---- */
     private volatile boolean hifiOn = false;
     private final java.util.Map<String, Object> hifiBackup = new java.util.HashMap<>();  /* 直通前音效状态快照，关闭后原样恢复 */
@@ -10151,7 +10245,7 @@ public class MusicPlayerApp {
     private void applyVolume() {
         if (!AudioEngine.AVAILABLE) return;
         double g = loudnessGain();
-        int v = (int) Math.round(volumeSlider.getValue() * g);
+        int v = (int) Math.round(volumeSlider.getValue() * g * fadeFactor);
         AudioEngine.setVolume(Math.max(0, Math.min(100, v)));
         /* 动态音质均衡：音量变了 → 重算补偿曲线并重发 EQ（Bose Active EQ 同款思路） */
         recalcDynEq();
@@ -10167,6 +10261,86 @@ public class MusicPlayerApp {
         applyVolume();
         statusLabel.setText(loudnessOn ? "响度统一已开启：歌曲音量自动拉齐" : "响度统一已关闭");
         saveState();
+    }
+
+    /* ==================== 4.3：淡入淡出 / 自动串烧（DJ 接歌） ==================== */
+    private volatile boolean fadeOn = true;        /* 淡入淡出开关（默认开） */
+    private volatile boolean djMixOn = false;      /* 自动串烧开关：按 BPM 找最近的下一首 */
+    private volatile double fadeFactor = 1.0;      /* 0..1 当前淡入淡出系数（tick 每 500ms 更新） */
+    private static final long FADE_IN_MS = 1500;   /* 开头淡入 1.5 秒 */
+    private static final long FADE_OUT_MS = 3000;  /* 结尾淡出 3 秒 */
+    private volatile long lastFadeSetVol = -1;
+
+    private void toggleFade() {
+        fadeOn = !fadeOn;
+        if (!fadeOn) { fadeFactor = 1.0; applyVolume(); }
+        refreshFadeBtns();
+        statusLabel.setText(fadeOn ? "淡入淡出已开启：切歌淡入 1.5s、播完前 3s 淡出" : "淡入淡出已关闭");
+        saveState();
+    }
+
+    private void toggleDjMix() {
+        djMixOn = !djMixOn;
+        refreshFadeBtns();
+        statusLabel.setText(djMixOn ? "自动串烧已开启：每首放完自动挑 BPM 最接近的下一首接歌" : "自动串烧已关闭");
+        saveState();
+    }
+
+    private void refreshFadeBtns() {
+        if (fadeBtn != null) {
+            fadeBtn.setText(fadeOn ? "淡入淡出 开" : "淡入淡出 关");
+            fadeBtn.setForeground(fadeOn ? C_ACCENT : C_SUB);
+            fadeBtn.repaint();
+        }
+        if (djBtn != null) {
+            djBtn.setText(djMixOn ? "串烧 开" : "串烧 关");
+            djBtn.setForeground(djMixOn ? C_ACCENT : C_SUB);
+            djBtn.repaint();
+        }
+    }
+
+    /** tick 每 500ms 调用：按当前位置/时长算淡入淡出系数，只在变化时改引擎音量（不改用户音量滑块） */
+    private void updateFade(long pos, long dur) {
+        double f = 1.0;
+        if (fadeOn && dur > FADE_IN_MS + FADE_OUT_MS + 500) {
+            if (pos < FADE_IN_MS) f = Math.max(0.0, Math.min(1.0, (double) pos / FADE_IN_MS));
+            long rem = dur - pos;
+            if (rem < FADE_OUT_MS) f = Math.min(f, Math.max(0.0, (double) rem / FADE_OUT_MS));
+        }
+        fadeFactor = f;
+        if (!AudioEngine.AVAILABLE) return;
+        int v = (int) Math.round(volumeSlider.getValue() * loudnessGain() * f);
+        v = Math.max(0, Math.min(100, v));
+        if (v != lastFadeSetVol) {
+            lastFadeSetVol = v;
+            AudioEngine.setVolume(v);
+        }
+    }
+
+    /** 自动串烧：在当前列表里（从下一首往后找最多 30 首）挑 BPM 最接近的一首（兼容半速/倍速），都不合适就顺延 */
+    private int pickDjNext() {
+        int n = songs.size();
+        if (n <= 1) return (currentIndex + 1) % n;
+        Double cb = bpmCache.get(songs.get(currentIndex).path);
+        if (cb == null || cb <= 0) return (currentIndex + 1) % n;
+        int best = -1;
+        double bestDiff = Double.MAX_VALUE;
+        int limit = Math.min(n - 1, 30);
+        for (int step = 1; step <= limit; step++) {
+            int i = (currentIndex + step) % n;
+            Double b = bpmCache.get(songs.get(i).path);
+            if (b == null || b <= 0) continue;
+            double diff = Math.abs(b - cb);
+            diff = Math.min(diff, Math.min(Math.abs(b * 2 - cb), Math.abs(b / 2 - cb)));
+            if (diff < bestDiff) { bestDiff = diff; best = i; }
+            if (bestDiff <= 3.0) break;
+        }
+        if (best >= 0 && bestDiff <= Math.max(12.0, cb * 0.12)) {
+            opLog("串烧接歌：" + songs.get(currentIndex).displayShort() + " → " + songs.get(best).displayShort()
+                    + String.format("（BPM %.0f → %.0f）", cb, bpmCache.get(songs.get(best).path)));
+            return best;
+        }
+        return (currentIndex + 1) % n;
     }
 
     private void applyPreset(int preset) {        if (preset < 0 || preset >= EQ_PRESETS.length) return;
@@ -12244,9 +12418,18 @@ public class MusicPlayerApp {
         loudBtn = new FlatTextButton("响度 自动", C_ACCENT);
         loudBtn.setToolTipText("响度统一：不同歌曲音量忽大忽小时自动拉齐。左键开/关");
         loudBtn.addActionListener(e -> toggleLoudness());
-        JPanel volBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        JPanel volBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
         volBtns.setBackground(C_PANEL);
         volBtns.add(loudBtn);
+        /* 4.3：淡入淡出 + 自动串烧开关 */
+        fadeBtn = new FlatTextButton("淡入淡出 开", C_ACCENT);
+        fadeBtn.setToolTipText("淡入淡出：每首歌开头 1.5 秒淡入、播完前 3 秒淡出，切歌不炸耳。左键开/关");
+        fadeBtn.addActionListener(e -> toggleFade());
+        volBtns.add(fadeBtn);
+        djBtn = new FlatTextButton("串烧 关", C_SUB);
+        djBtn.setToolTipText("自动串烧：一首放完不按顺序，自动挑 BPM 最接近的歌接上（需已分析 BPM）。左键开/关");
+        djBtn.addActionListener(e -> toggleDjMix());
+        volBtns.add(djBtn);
         volRow.add(volBtns, BorderLayout.SOUTH);
         JPanel volWrap = new JPanel(new BorderLayout(0, 3));
         volWrap.setBackground(C_PANEL);
@@ -12764,6 +12947,7 @@ public class MusicPlayerApp {
                 debugLog("  [guide] 导唱混音切换完成 pos=" + pos);
             }
             long dur = AudioEngine.getDuration();
+            updateFade(pos, dur);
             if (!draggingProgress && dur > 0) {
                 progressValue = (int) (pos * 1000L / dur);
             }
@@ -13322,6 +13506,8 @@ public class MusicPlayerApp {
                 p.setProperty("np_mode_hide", npModeRowHidden ? "1" : "0"); /* 4.0.1：大播放页模式按钮行隐藏 */
                 p.setProperty("smart_fx", smartFxOn ? "1" : "0");           /* 4.0.1 beta：智能音效开关 */
                 p.setProperty("loudness", loudnessOn ? "1" : "0");           /* 4.1：响度统一开关记忆 */
+                p.setProperty("fade_on", fadeOn ? "1" : "0");                 /* 4.3：淡入淡出开关记忆 */
+                p.setProperty("djmix_on", djMixOn ? "1" : "0");               /* 4.3：自动串烧开关记忆 */
                 p.setProperty("space_mode", String.valueOf(spaceMode));     /* 4.0.1 beta：空间音频档位 */
                 p.setProperty("vocal_boost", String.valueOf(vocalBoostPct)); /* 人声/伴奏平衡度 0=伴奏 50=平衡 100=人声 */
                 p.setProperty("rev_on", revOn ? "1" : "0");                 /* 4.1.4：专业混响台 */
@@ -13471,6 +13657,11 @@ public class MusicPlayerApp {
                 applyVolume();
             } catch (Exception ignored) {}
             try {
+                fadeOn = !"0".equals(p.getProperty("fade_on", "1"));   /* 4.3：淡入淡出（默认开） */
+                djMixOn = "1".equals(p.getProperty("djmix_on", "0"));  /* 4.3：自动串烧（默认关） */
+                refreshFadeBtns();
+            } catch (Exception ignored) {}
+            try {
                 spaceMode = Integer.parseInt(p.getProperty("space_mode", "0"));  /* 4.0.1 beta：空间音频恢复 */
                 if (spaceMode < 0 || spaceMode >= SPACE_NAMES.length) spaceMode = 0;
                 if (spaceBtn != null) spaceBtn.setText(spaceMode == 0 ? "空间音频" : "空间 " + SPACE_NAMES[spaceMode]);
@@ -13554,6 +13745,7 @@ public class MusicPlayerApp {
                 else if (v == 2) showSplitView();
                 else if (v == 3) showAiView();
                 else if (v == 4) showFavView();
+                else if (v == 6) showSmartView();
             } catch (Exception ignored) {}
             /* 恢复环境音（类型 + 音量） */
             try {
@@ -13664,6 +13856,8 @@ public class MusicPlayerApp {
         refreshNpBpm(s);
         detectFingerprintAsync(s, null);   /* 后台惰性提取音频指纹（声纹对齐用，仅首次） */
         detectLoudnessAsync(s);            /* 后台测响度（测完自动应用增益，音量拉齐） */
+        fadeFactor = fadeOn ? 0.0 : 1.0;   /* 4.3：新歌从头淡入（关掉时直接满音量） */
+        lastFadeSetVol = -1;
 
         if ("wav".equalsIgnoreCase(s.format) || "mp3".equalsIgnoreCase(s.format) || "flac".equalsIgnoreCase(s.format)) {
             /* C 内核已支持 MP3/FLAC 直接解码（dr_mp3/dr_flac），不再 ffmpeg 转 WAV */
@@ -13850,6 +14044,8 @@ public class MusicPlayerApp {
         if (songs.isEmpty()) return;
         if (playMode == PlayMode.REPEAT_ONE) {
             playAt(currentIndex);          /* 单曲重播 */
+        } else if (djMixOn) {
+            playAt(pickDjNext());          /* 4.3：自动串烧按 BPM 接歌 */
         } else {
             next();                        /* 顺序 / 随机走 next() */
         }
