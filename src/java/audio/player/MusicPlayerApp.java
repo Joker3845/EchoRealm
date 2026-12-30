@@ -2448,12 +2448,9 @@ public class MusicPlayerApp {
         /* 音质行：音质按钮 + 变调按钮（4.0.1：变调从大播放页下沉到主界面，方便随手调） */
         JPanel presetRow4 = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
         presetRow4.setBackground(C_PANEL);
-        JLabel qualityLab = new JLabel("音质");
-        qualityLab.setFont(new Font("Microsoft YaHei", Font.BOLD, 11));
-        qualityLab.setForeground(C_SUB);
         qualityBtn = new RoundedButton("音质 自动", C_ACCENT);
         qualityBtn.setMargin(new Insets(2, 6, 2, 6));
-        qualityBtn.setPreferredSize(new Dimension(112, 26));
+        qualityBtn.setPreferredSize(new Dimension(108, 26));
         qualityBtn.setToolTipText("音质档位：HiFi=无损直通 · SQ=超清 · HQ=高品质 · 标准=重补偿。左键=手动切换档位（当前歌）；右键=开/关「切歌自动匹配音质」");
         qualityBtn.setFollowAccent(true);   /* 跟随主题主色 */
         qualityBtn.addActionListener(e -> cycleQuality());
@@ -2462,34 +2459,25 @@ public class MusicPlayerApp {
                 if (javax.swing.SwingUtilities.isRightMouseButton(e)) toggleQualityAuto();
             }
         });
-        presetRow4.add(qualityLab);
         presetRow4.add(qualityBtn);
         /* 变调按钮（4.0.1 beta 回归主界面）：预设/空间音频收进音效台，变调留在外面随手调 */
-        JLabel tpLab = new JLabel("变调");
-        tpLab.setFont(new Font("Microsoft YaHei", Font.BOLD, 11));
-        tpLab.setForeground(C_SUB);
         RoundedButton tpBtnMain = new RoundedButton("变调", C_ACCENT);
         tpBtnMain.setMargin(new Insets(2, 8, 2, 8));
-        tpBtnMain.setPreferredSize(new Dimension(88, 26));
+        tpBtnMain.setPreferredSize(new Dimension(76, 26));
         tpBtnMain.setToolTipText("变调：±12 半音调节音高（点开滑杆，松开即应用；播放中调整不打断）");
         tpBtnMain.setFollowAccent(true);   /* 跟随主题主色 */
         tpBtnMain.addActionListener(e -> {
             Song cs = (currentIndex >= 0 && currentIndex < songs.size()) ? songs.get(currentIndex) : null;
             showTransposePopup(tpBtnMain, cs);
         });
-        presetRow4.add(tpLab);
         presetRow4.add(tpBtnMain);
-        /* 4.4 倍速（变速不变调）：0.5×–2.0×，音高不变 */
-        JLabel spLab = new JLabel("倍速");
-        spLab.setFont(new Font("Microsoft YaHei", Font.BOLD, 11));
-        spLab.setForeground(C_SUB);
+        /* 4.4 倍速（变速不变调）：0.5×–2.0×，音高不变。和音质/变调挤同一行（去掉行首小标签才放得下 330px） */
         speedBtn = new RoundedButton("倍速 1.0×", C_ACCENT);
         speedBtn.setMargin(new Insets(2, 4, 2, 4));
-        speedBtn.setPreferredSize(new Dimension(74, 26));
+        speedBtn.setPreferredSize(new Dimension(96, 26));
         speedBtn.setToolTipText("变速不变调：0.5×–2.0×，音高不变（点开选倍速；首次选某个倍速要生成缓存几秒钟）");
         speedBtn.setFollowAccent(true);
         speedBtn.addActionListener(e -> showSpeedPopup(speedBtn));
-        presetRow4.add(spLab);
         presetRow4.add(speedBtn);
 
         JPanel titleBox = new JPanel(new BorderLayout(0, 4));
