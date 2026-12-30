@@ -2479,6 +2479,18 @@ public class MusicPlayerApp {
         });
         presetRow4.add(tpLab);
         presetRow4.add(tpBtnMain);
+        /* 4.4 倍速（变速不变调）：0.5×–2.0×，音高不变 */
+        JLabel spLab = new JLabel("倍速");
+        spLab.setFont(new Font("Microsoft YaHei", Font.BOLD, 11));
+        spLab.setForeground(C_SUB);
+        speedBtn = new RoundedButton("倍速 1.0×", C_ACCENT);
+        speedBtn.setMargin(new Insets(2, 4, 2, 4));
+        speedBtn.setPreferredSize(new Dimension(74, 26));
+        speedBtn.setToolTipText("变速不变调：0.5×–2.0×，音高不变（点开选倍速；首次选某个倍速要生成缓存几秒钟）");
+        speedBtn.setFollowAccent(true);
+        speedBtn.addActionListener(e -> showSpeedPopup(speedBtn));
+        presetRow4.add(spLab);
+        presetRow4.add(speedBtn);
 
         JPanel titleBox = new JPanel(new BorderLayout(0, 4));
         titleBox.setBackground(C_PANEL);
@@ -5852,6 +5864,7 @@ public class MusicPlayerApp {
             return;
         }
         long saved = (AudioEngine.getState() == 1) ? AudioEngine.getPosition() : -1;
+        activeSpeedRate = 1.0;   /* 4.4：回原声即原速 */
         modeSwitching = true;
         modeSwitchStart = System.currentTimeMillis();
         int r = AudioEngine.play(origPath);
@@ -5870,6 +5883,7 @@ public class MusicPlayerApp {
 
     private void toggleVocalMode() {
         debugLog(">>> toggleVocalMode 点击, currentIndex=" + currentIndex + ", vocalMode=" + vocalMode);
+        cancelSpeedForMode();   /* 4.4：进分离模式，倍速自动回 1.0× */
         if (currentIndex < 0 || currentIndex >= songs.size()) {
             statusLabel.setText("请先选择一首歌再开启 AI 人声");
             return;
@@ -6194,6 +6208,7 @@ public class MusicPlayerApp {
     }
 
     private void toggleInstrumentalMode() {
+        cancelSpeedForMode();   /* 4.4：进分离模式，倍速自动回 1.0× */
         if (currentIndex < 0 || currentIndex >= songs.size()) {
             statusLabel.setText("请先选择一首歌再开启乐器模式");
             return;
@@ -6980,6 +6995,7 @@ public class MusicPlayerApp {
     }
 
     private void toggleKaraokeMode() {
+        cancelSpeedForMode();   /* 4.4：进纯伴奏/KTV，倍速自动回 1.0× */
         if (currentIndex < 0 || currentIndex >= songs.size()) {
             statusLabel.setText("请先选择一首歌再开启纯伴奏");
             return;
@@ -11374,6 +11390,173 @@ public class MusicPlayerApp {
     }
 
     private int ktvTranspose = 0;   /* 当前变调半音（0=原调，-12~+12） */
+    /* ==================== 4.4：变速不变调（倍速 0.5×–2.0×，ffmpeg atempo 生成缓存） ==================== */
+    private volatile double playSpeed = 1.0;        /* 当前倍速设置（1.0=原速） */
+    private volatile double activeSpeedRate = 1.0;  /* 当前正在播的文件对应的倍速（歌词/进度换算用） */
+    private RoundedButton speedBtn;
+    private volatile boolean speedBusy = false;     /* 正在生成某个倍速缓存 */
+    private volatile double pendingSpeed = -1;      /* 生成中又点了别的倍速 → 排队 */
+    private static final double[] SPEED_RATES = {0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0};
+
+    private static String speedLabel(double r) {
+        if (Math.abs(r - Math.rint(r)) < 0.001) return (int) Math.rint(r) + ".0×";
+        return r + "×";
+    }
+
+    private void refreshSpeedBtn() {
+        if (speedBtn != null) {
+            speedBtn.setText("倍速 " + speedLabel(playSpeed));
+            speedBtn.repaint();
+        }
+    }
+
+    /** 切去 AI人声 / 不插电 / 纯伴奏 / 变调 等模式时，倍速自动回 1.0×（那些模式播的是各自的缓存文件） */
+    private void cancelSpeedForMode() {
+        if (playSpeed != 1.0 || activeSpeedRate != 1.0) {
+            playSpeed = 1.0;
+            activeSpeedRate = 1.0;
+            refreshSpeedBtn();
+        }
+    }
+
+    /** 倍速弹窗：0.5× / 0.75× / 0.9× / 1.0× / 1.1× / 1.25× / 1.5× / 1.75× / 2.0× */
+    private void showSpeedPopup(Component invoker) {
+        JPopupMenu menu = new JPopupMenu();
+        for (double r : SPEED_RATES) {
+            final double rr = r;
+            JCheckBoxMenuItem it = new JCheckBoxMenuItem(speedLabel(rr), Math.abs(playSpeed - rr) < 0.001);
+            it.addActionListener(e -> applySpeed(rr));
+            menu.add(it);
+        }
+        menu.show(invoker, 0, -menu.getPreferredSize().height - 8);
+    }
+
+    /** 应用倍速：音高不变，保持当前播放进度（按时间轴换算） */
+    private void applySpeed(double rate) {
+        if (rate < 0.5) rate = 0.5;
+        if (rate > 2.0) rate = 2.0;
+        if (Math.abs(rate - playSpeed) < 0.001) { statusLabel.setText("当前倍速：" + speedLabel(rate)); return; }
+        if (ktvTranspose != 0) { statusLabel.setText("变调开着时不能用倍速：先把变调归零"); return; }
+        if (vocalMode || instMode || karaMode || ktvMode) { statusLabel.setText("AI人声/不插电/纯伴奏模式里暂不支持倍速，先切回原曲"); return; }
+        Song cur = currentSongOrNull();
+        double oldRate = playSpeed;
+        playSpeed = rate;
+        refreshSpeedBtn();
+        saveState();
+        if (cur == null) return;
+        if (rate == 1.0) {
+            if (activeSpeedRate != 1.0) {
+                long pos = (AudioEngine.AVAILABLE && AudioEngine.getState() == 1) ? AudioEngine.getPosition() : -1;
+                long origPos = pos > 0 ? (long)(pos * activeSpeedRate) : pos;
+                playOriginalAt(cur, origPos, "已恢复原速 1.0×");
+            } else {
+                statusLabel.setText("已恢复原速 1.0×");
+            }
+            return;
+        }
+        long pos = (AudioEngine.AVAILABLE && AudioEngine.getState() == 1) ? AudioEngine.getPosition() : -1;
+        long origPos = pos > 0 ? (long)(pos * activeSpeedRate) : pos;   /* 换到原曲时间轴 */
+        startSpeedPlay(cur, rate, origPos, playGen);
+    }
+
+    /** 切回原速原文件并保持进度（原文件是 wav 直放，其它格式播转码缓存 wav） */
+    private void playOriginalAt(Song s, long posMs, String msg) {
+        if (!AudioEngine.AVAILABLE) return;
+        String origPath = "wav".equalsIgnoreCase(s.format) ? s.path : cacheName(s.path);
+        File f = new File(origPath);
+        activeSpeedRate = 1.0;
+        if (!f.exists()) { playAt(currentIndex); if (posMs > 0) seekAfterPlay(posMs); statusLabel.setText(msg); return; }
+        modeSwitching = true;
+        modeSwitchStart = System.currentTimeMillis();
+        int r = AudioEngine.play(origPath);
+        if (r != 0) {
+            playFailed = true;
+            modeSwitching = false;
+            statusLabel.setText("恢复原速失败：" + AudioEngine.errMsg(r));
+            return;
+        }
+        currentPlayingPath = origPath;
+        if (posMs > 0) seekAfterPlay(posMs);
+        applyVolume();
+        AudioEngine.setBalance(balanceSlider.getValue());
+        for (int i = 0; i < 10; i++) AudioEngine.setEQ(i, Math.max(-12, Math.min(12, (eqSliders[i] != null ? eqSliders[i].getValue() : 0) + qualityEQ[i] + vocalChainEQ[i])));
+        syncMixEqFromMain();
+        statusLabel.setText(msg);
+    }
+
+    /** 生成/播放某首歌的倍速版：ffmpeg atempo（变速不变调）→ 缓存 wav → 从原曲时间轴 origPosMs 换算后续播 */
+    private void startSpeedPlay(final Song s, final double rate, final long origPosMs, final int gen) {
+        if (s == null) return;
+        if (speedBusy) { pendingSpeed = rate; statusLabel.setText("上一个倍速还在生成，完成后自动应用"); return; }
+        final File src = new File(s.path);
+        if (!src.exists()) { statusLabel.setText("找不到音频文件"); return; }
+        final File out = new File(VOCAL_DIR + "\\speed_v1_" + md5Hex(s.path) + "_" + Math.round(rate * 100) + ".wav");
+        if (out.exists() && out.length() > 1024) {
+            long target = origPosMs > 0 ? (long)(origPosMs / rate) : origPosMs;
+            playGeneratedMix(out, target, "倍速 " + speedLabel(rate) + "（音高不变）：" + s.display(), gen);
+            activeSpeedRate = rate;
+            return;
+        }
+        final String ff = ffmpegPath();
+        if (ff == null) { statusLabel.setText("ffmpeg 不可用，无法变速"); playSpeed = 1.0; refreshSpeedBtn(); return; }
+        speedBusy = true;
+        transcoding = true;   /* 生成期间禁止 tick 把 st=0 当「播完」自动切歌（同转码保护） */
+        statusLabel.setText("正在生成 " + speedLabel(rate) + " 变速版（首次要等几秒，之后秒切）…");
+        new SwingWorker<Integer, Void>() {
+            @Override protected Integer doInBackground() {
+                try {
+                    new File(VOCAL_DIR).mkdirs();
+                    ProcessBuilder pb = new ProcessBuilder(ff, "-y", "-i", src.getAbsolutePath(),
+                            "-filter:a", "atempo=" + rate, "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", out.getAbsolutePath());
+                    pb.redirectErrorStream(true);
+                    Process p = pb.start();
+                    readAll(p.getInputStream());
+                    return p.waitFor();
+                } catch (Exception e) { return -99; }
+            }
+            @Override protected void done() {
+                speedBusy = false;
+                transcoding = false;
+                int code;
+                try { code = get(); } catch (Exception e) { code = -99; }
+                /* 排队中的新倍速优先：直接对当前歌重来（命中缓存就秒播） */
+                double pd = pendingSpeed;
+                pendingSpeed = -1;
+                if (pd > 0 && code == 0 && out.exists()) {
+                    playSpeed = pd;
+                    refreshSpeedBtn();
+                    saveState();
+                    Song cur = currentSongOrNull();
+                    if (cur != null && Math.abs(pd - 1.0) > 0.001) {
+                        startSpeedPlay(cur, pd, -1, playGen);
+                    } else if (cur != null) {
+                        playAt(currentIndex);
+                    }
+                    return;
+                }
+                if (code == 0 && out.exists()) {
+                    if (gen == playGen && Math.abs(playSpeed - rate) < 0.001) {
+                        long livePos = (AudioEngine.AVAILABLE && AudioEngine.getState() == 1) ? AudioEngine.getPosition() : -1;
+                        long orig = livePos > 0 ? (long)(livePos * activeSpeedRate) : -1;
+                        long target = orig > 0 ? (long)(orig / rate) : -1;
+                        playGeneratedMix(out, target, "倍速 " + speedLabel(rate) + "（音高不变）：" + s.display(), gen);
+                        activeSpeedRate = rate;
+                        opLog("倍速生成并播放：" + s.display() + " " + speedLabel(rate));
+                    } else if (gen != playGen && playSpeed != 1.0) {
+                        /* 生成期间已经切到别的歌：给当前歌重新来（同一倍速）；若倍速变了按新倍速 */
+                        Song cur = currentSongOrNull();
+                        if (cur != null) startSpeedPlay(cur, playSpeed, -1, playGen);
+                    }
+                } else if (gen == playGen) {
+                    statusLabel.setText("变速生成失败，保持原速播放");
+                    playSpeed = 1.0;
+                    refreshSpeedBtn();
+                    playAt(currentIndex);   /* 用原速重新起播当前歌，避免 tick 误判播完连跳 */
+                }
+            }
+        }.execute();
+    }
+
     private double[] ktvRefBase;    /* 原始参考旋律（变调前，用于变调时按比例平移） */
     private javax.swing.Timer ktvTransposeTimer;   /* 变调防抖 */
     private JPopupMenu transposePop;   /* 4.0.1：当前打开的变调弹窗（切歌时自动收起，防残留误导） */
@@ -11437,6 +11620,7 @@ public class MusicPlayerApp {
         debugLog("[变调] karaTranspose semis=" + semis + " 快照=" + (s == null ? "null" : s.title) + " target=" + (target == null ? "null" : target.title)
                 + " ktvMode=" + ktvMode + " busy=" + transposeBusy);
         if (target == null) return;
+        if (semis != 0) cancelSpeedForMode();   /* 4.4：变调时倍速自动回 1.0× */
         ktvTranspose = semis;
         if (transposeBusy) {
             /* 4.0.1：生成中再次点击 → 排队，完成后自动应用（不再静默忽略导致"点了没变"） */
@@ -12951,7 +13135,7 @@ public class MusicPlayerApp {
             if (!draggingProgress && dur > 0) {
                 progressValue = (int) (pos * 1000L / dur);
             }
-            syncLyrics(pos);
+            syncLyrics((long) (pos * activeSpeedRate));   /* 4.4：倍速播放时把播放时间换算回原曲时间轴对歌词 */
             long s = System.currentTimeMillis() / 1000;
             if (s - lastSaveTick >= 30) {   /* 30秒自动存一次，减少磁盘写入防卡顿 */
                 lastSaveTick = s;
@@ -13502,6 +13686,7 @@ public class MusicPlayerApp {
                 p.setProperty("bal", String.valueOf(balanceSlider.getValue()));
                 p.setProperty("mode", playMode.name());
                 p.setProperty("transpose", String.valueOf(ktvTranspose));   /* 4.0.1：变调值记忆，重启不丢 */
+                p.setProperty("play_speed", String.valueOf(playSpeed));      /* 4.4：倍速记忆 */
                 p.setProperty("np_spec", npSpecOn ? "1" : "0");             /* 4.0.1：大播放页频谱开关 */
                 p.setProperty("np_mode_hide", npModeRowHidden ? "1" : "0"); /* 4.0.1：大播放页模式按钮行隐藏 */
                 p.setProperty("smart_fx", smartFxOn ? "1" : "0");           /* 4.0.1 beta：智能音效开关 */
@@ -13722,6 +13907,12 @@ public class MusicPlayerApp {
                 ktvTranspose = tp;
             } catch (Exception ignored) {}
             try {
+                double sp = Double.parseDouble(p.getProperty("play_speed", "1.0"));   /* 4.4：倍速恢复 */
+                if (sp < 0.5 || sp > 2.0) sp = 1.0;
+                playSpeed = sp;
+                refreshSpeedBtn();
+            } catch (Exception ignored) {}
+            try {
                 lyricOffsetMs = Integer.parseInt(p.getProperty("lrc_offset", "0"));
             } catch (Exception ignored) {}
 
@@ -13858,6 +14049,12 @@ public class MusicPlayerApp {
         detectLoudnessAsync(s);            /* 后台测响度（测完自动应用增益，音量拉齐） */
         fadeFactor = fadeOn ? 0.0 : 1.0;   /* 4.3：新歌从头淡入（关掉时直接满音量） */
         lastFadeSetVol = -1;
+        /* 4.4：倍速开启且没进分离/变调模式 → 播 atempo 变速版（音高不变），从头开始 */
+        if (playSpeed != 1.0 && !vocalMode && !instMode && !karaMode && ktvTranspose == 0) {
+            startSpeedPlay(s, playSpeed, -1, gen);
+            return;
+        }
+        activeSpeedRate = 1.0;
 
         if ("wav".equalsIgnoreCase(s.format) || "mp3".equalsIgnoreCase(s.format) || "flac".equalsIgnoreCase(s.format)) {
             /* C 内核已支持 MP3/FLAC 直接解码（dr_mp3/dr_flac），不再 ffmpeg 转 WAV */
